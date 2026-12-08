@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="768"
+    android:viewportHeight="768">
+    <!-- The owner's mark (Launcher-icon.zip, 8 Dec 2026), drawn on a 512 x 512 grid moved by 128 to sit in the adaptive icon's safe zone. The four circles are written as arcs (the package drew them as 64-sided polygons). -->
+    <group android:translateX="128" android:translateY="128">
+        <path
+            android:pathData="M108,176a68,68 0 1,0 136,0a68,68 0 1,0 -136,0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="108.0" android:startY="108.0" android:endX="244.0" android:endY="244.0" android:startColor="#FFFFB36B" android:endColor="#FF8A4FE8" />
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M268,176a68,68 0 1,0 136,0a68,68 0 1,0 -136,0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="268.0" android:startY="108.0" android:endX="404.0" android:endY="244.0">
+                    <item android:offset="0" android:color="#FF5FE3B5" />
+                    <item android:offset="0.5" android:color="#FF3FA9FF" />
+                    <item android:offset="1" android:color="#FF8A5CF6" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M108,336a68,68 0 1,0 136,0a68,68 0 1,0 -136,0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="108.0" android:startY="268.0" android:endX="244.0" android:endY="404.0" android:startColor="#FF5CF0D0" android:endColor="#FF06708F" />
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M268,336a68,68 0 1,0 136,0a68,68 0 1,0 -136,0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="268.0" android:startY="268.0" android:endX="404.0" android:endY="404.0" android:startColor="#FFFFC93A" android:endColor="#FFE0261F" />
+            </aapt:attr>
+        </path>
+    </group>
+</vector>

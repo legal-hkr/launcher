@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="768"
+    android:viewportHeight="768">
+    <!-- The owner's mark (Launcher-icon.zip, 8 Dec 2026), drawn on a 512 x 512 grid moved by 128 to sit in the adaptive icon's safe zone. The four circles are written as arcs (the package drew them as 64-sided polygons). -->
+    <group android:translateX="128" android:translateY="128">
+        <path
+            android:pathData="M108,176a68,68 0 1,0 136,0a68,68 0 1,0 -136,0ZM268,176a68,68 0 1,0 136,0a68,68 0 1,0 -136,0ZM108,336a68,68 0 1,0 136,0a68,68 0 1,0 -136,0ZM268,336a68,68 0 1,0 136,0a68,68 0 1,0 -136,0Z"
+            android:fillType="evenOdd"
+            android:fillAlpha="1"
+            android:fillColor="#FF000000" />
+    </group>
+</vector>
