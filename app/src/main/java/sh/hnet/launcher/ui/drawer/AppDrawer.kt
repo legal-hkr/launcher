@@ -86,6 +86,7 @@ import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.search.SearchEngine
 import sh.hnet.launcher.search.SearchMatch
 import sh.hnet.launcher.ui.components.AppIcon
+import sh.hnet.launcher.ui.components.rememberMenuState
 import sh.hnet.launcher.ui.components.MAIN_ACTION_CLEARANCE
 import sh.hnet.launcher.ui.components.MainActionButton
 import sh.hnet.launcher.ui.components.mainActionPlace
@@ -112,9 +113,6 @@ private const val MAX_SHORTCUTS = 6
 /** The pause after a keystroke before the results are looked for again (SPEC §9.5). */
 private const val SEARCH_DEBOUNCE_MS = 50L
 
-/** The home screen's column count until the grid becomes a setting (stage 2): 4 up to 411 dp, 5 from 412 dp (SPEC §4.1). */
-fun defaultColumns(width: Dp): Int = if (width >= 412.dp) 5 else 4
-
 /**
  * The sheet's content (SPEC §6.2–6.4, §9.2–9.4): the handle and the search field, then
  * - as the drawer: "Recently opened" and every app of the profile A–Ż with the fast scroller, or, once something is
@@ -127,6 +125,8 @@ fun defaultColumns(width: Dp): Int = if (width >= 412.dp) 5 else 4
 @Composable
 fun AppDrawer(
     drawer: DrawerState,
+    /** The home screen's columns (SPEC §6.3: the drawer's grid has as many). */
+    columns: Int,
     query: TextFieldState,
     apps: Map<Profile, List<AppEntry>>,
     paused: Set<Profile>,
@@ -273,7 +273,6 @@ fun AppDrawer(
     }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val columns = defaultColumns(maxWidth)
         val cellWidth = (maxWidth - SIDE_MARGIN * 2) / columns
         val iconSize = min(56.dp, cellWidth - 12.dp)
         val bottom = WindowInsets.ime.union(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
@@ -502,7 +501,7 @@ internal fun AppCell(
     val scale by animateFloatAsState(if (highlighted) 1.15f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "letter")
     val shape = RoundedCornerShape(20.dp)
     val actions = LocalAppActions.current
-    var menu by remember { mutableStateOf(false) }
+    var menu by rememberMenuState()
     var shortcuts by remember { mutableStateOf(emptyList<ShortcutEntry>()) }
     // The shortcuts are asked for when the menu opens; it shows at once, they join it when they come. Kept while it
     // closes, so its exit animation doesn't shrink it

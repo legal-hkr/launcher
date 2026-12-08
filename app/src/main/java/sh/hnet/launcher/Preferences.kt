@@ -35,6 +35,12 @@ class Preferences(private val context: Context) {
         context.settings.edit { it[KEYBOARD_AT_ONCE] = enabled }
     }
 
+    /** Settings › Home screen › New apps on the home screen (SPEC §4.1), on by default. */
+    val newAppsOnHome: Flow<Boolean> = context.settings.data.map { it[NEW_APPS] ?: true }.distinctUntilChanged()
+
+    /** Settings › Home screen › Wallpaper moves with pages (SPEC §4.1), on by default. */
+    val wallpaperScroll: Flow<Boolean> = context.settings.data.map { it[WALLPAPER_SCROLL] ?: true }.distinctUntilChanged()
+
     /** Restore defaults (Settings › Reset): every setting of this store back to its default. */
     suspend fun restoreDefaults() = context.settings.edit { it.clear() }
 
@@ -42,5 +48,7 @@ class Preferences(private val context: Context) {
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
         val RECENT = booleanPreferencesKey("recent")
         val KEYBOARD_AT_ONCE = booleanPreferencesKey("keyboard_at_once")
+        val NEW_APPS = booleanPreferencesKey("new_apps")
+        val WALLPAPER_SCROLL = booleanPreferencesKey("wallpaper_scroll")
     }
 }

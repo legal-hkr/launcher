@@ -12,10 +12,20 @@
     <string name="msg_no_browser">Brak aplikacji, która otworzy ten link</string>
 
     <!-- Home screen -->
-    <string name="msg_in_development">W przygotowaniu.</string>
     <string name="hint_search">Szukaj</string>
     <string name="error_app_not_opened">Nie udało się otworzyć aplikacji.</string>
     <string name="button_show">Pokaż</string>
+
+    <!-- Pages and dock -->
+    <string name="menu_add_to_home">Dodaj do ekranu głównego</string>
+    <string name="menu_remove">Usuń</string>
+    <string name="menu_wallpaper">Tapeta</string>
+    <string name="msg_removed_from_home">Usunięto z ekranu głównego: %1$s</string>
+    <string name="msg_added_to_home">Dodano na stronę %1$d ekranu głównego</string>
+    <string name="button_undo">Cofnij</string>
+    <string name="content_description_page">Strona %1$d z %2$d</string>
+    <string name="error_wallpaper_not_opened">Nie udało się otworzyć wyboru tapety.</string>
+    <string name="error_layout_unreadable">Nie udało się odczytać układu ekranu głównego. Plik został odłożony, a na ekranie jest układ początkowy.</string>
 
     <!-- App drawer -->
     <string name="label_recent">Ostatnio otwierane</string>

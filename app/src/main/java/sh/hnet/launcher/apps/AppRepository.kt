@@ -19,9 +19,15 @@ import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
 import android.view.View
+import android.provider.MediaStore
+import android.provider.Telephony
+import android.telecom.TelecomManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -56,6 +62,21 @@ class ShortcutEntry(
     /** Both labels as search compares them, made once per load. */
     val searchLabels: List<String> = listOf(SearchMatch.normalize(shortLabel), SearchMatch.normalize(longLabel))
 }
+
+/** An app installed anew or removed in a profile (LOGIKA §14.1–14.2); updates are neither. */
+sealed interface PackageEvent {
+    val packageName: String
+    val profile: Profile
+
+    data class Installed(override val packageName: String, override val profile: Profile) : PackageEvent
+    data class Removed(override val packageName: String, override val profile: Profile) : PackageEvent
+
+    /** Updated, enabled or disabled: its launcher activities may be others now. */
+    data class Changed(override val packageName: String, override val profile: Profile) : PackageEvent
+}
+
+/** The default apps the starting layout's dock is made of (LOGIKA §14.4); null where there is none. */
+data class DefaultApps(val phone: String?, val sms: String?, val browser: String?, val camera: String?)
 
 /** The default browser (SPEC §9.6): its [label] from the system, and whether it takes searches (`ACTION_WEB_SEARCH`). */
 data class Browser(val packageName: String, val label: String, val searches: Boolean)
@@ -92,6 +113,10 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     private val _browser = MutableStateFlow<Browser?>(null)
     /** The default browser, null when there is none (the system would ask each time). Looked at again on resume and on package changes. */
     val browser: StateFlow<Browser?> = _browser.asStateFlow()
+
+    private val _events = MutableSharedFlow<PackageEvent>(extraBufferCapacity = 64)
+    /** Apps installed anew and removed, after the list already holds the change. */
+    val events: SharedFlow<PackageEvent> = _events.asSharedFlow()
 
     /** The shortcuts of every app, loaded on the first search and kept until an app's shortcuts change (worker only). */
     private var shortcutCache: List<ShortcutEntry>? = null
@@ -284,7 +309,34 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         _shortcutsChanged.value++
     }
 
-    private fun reloadPackage(packageName: String, user: UserHandle) = scope.launch(worker) {
+    /** Whether [packageName] is installed in [profile] at all (the layout drops what isn't, LOGIKA §14.2); true when unsure. */
+    suspend fun isInstalled(packageName: String, profile: Profile): Boolean = withContext(worker) {
+        val user = _apps.value.users[profile] ?: return@withContext true
+        try {
+            launcherApps.getApplicationInfo(packageName, 0, user)
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            true
+        }
+    }
+
+    /** The default apps (LOGIKA §14.4): phone and SMS from the system, the browser and the camera by what answers their intents. */
+    suspend fun defaultApps(): DefaultApps = withContext(worker) {
+        val pm = context.packageManager
+        val flags = PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+        fun resolve(intent: Intent): String? = pm.resolveActivity(intent, flags)?.activityInfo
+            ?.takeIf { it.packageName != "android" && !it.name.endsWith("ResolverActivity") }?.packageName
+        DefaultApps(
+            phone = context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage,
+            sms = Telephony.Sms.getDefaultSmsPackage(context),
+            browser = resolveBrowser()?.packageName,
+            camera = resolve(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) ?: resolve(Intent(MediaStore.ACTION_IMAGE_CAPTURE)),
+        )
+    }
+
+    private fun reloadPackage(packageName: String, user: UserHandle, event: ((Profile) -> PackageEvent)? = null) = scope.launch(worker) {
         val current = _apps.value
         val profile = current.users.entries.firstOrNull { it.value == user }?.key ?: return@launch
         val others = current.of(profile).filter { it.key.packageName != packageName }
@@ -294,6 +346,7 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         _browser.value = resolveBrowser()
         shortcutCache = null
         _shortcutsChanged.value++
+        event?.let { _events.emit(it(profile)) }
     }
 
     /** The profiles the launcher shows, by type: the main user, a work profile, Private Space (only with its permission, stage 5). */
@@ -341,9 +394,9 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     }
 
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageAdded(packageName: String, user: UserHandle) { reloadPackage(packageName, user) }
-        override fun onPackageChanged(packageName: String, user: UserHandle) { reloadPackage(packageName, user) }
-        override fun onPackageRemoved(packageName: String, user: UserHandle) { reloadPackage(packageName, user) }
+        override fun onPackageAdded(packageName: String, user: UserHandle) { reloadPackage(packageName, user) { PackageEvent.Installed(packageName, it) } }
+        override fun onPackageChanged(packageName: String, user: UserHandle) { reloadPackage(packageName, user) { PackageEvent.Changed(packageName, it) } }
+        override fun onPackageRemoved(packageName: String, user: UserHandle) { reloadPackage(packageName, user) { PackageEvent.Removed(packageName, it) } }
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
             packageNames.forEach { reloadPackage(it, user) }
         }

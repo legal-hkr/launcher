@@ -39,6 +39,10 @@ class AppActions(
     val appInfo: (AppEntry, Rect) -> Unit,
     val uninstall: (AppEntry) -> Unit,
     val menuShortcuts: suspend (AppEntry) -> List<ShortcutEntry>,
+    /** Add to home screen (SPEC §10.2): the first free cell, with a snackbar naming the page. */
+    val addToHome: (AppEntry) -> Unit,
+    /** Remove (SPEC §7.2): off the home screen at once, with Undo; [label] names it in the snackbar. */
+    val removeFromHome: (id: Long, label: String) -> Unit,
 )
 
 val LocalAppActions = staticCompositionLocalOf<AppActions> { error("No AppActions provided") }
@@ -49,7 +53,8 @@ private val MENU_WIDTH = 268.dp
 /**
  * An app's menu in the drawer and in search results (SPEC §10.1–10.2), the family's `DropdownMenuPopup` with groups:
  * the app's shortcuts (when it has any), App info, and Uninstall in a group of its own in `error` (only for an app
- * that can be uninstalled). Hide comes with stage 4, Add to home screen and Widgets with the home screen and widgets.
+ * that can be uninstalled). Add to home screen in the drawer, Remove on the home screen. Hide comes with stage 4,
+ * Widgets with stage 3.
  */
 @Composable
 fun AppMenu(
@@ -58,6 +63,8 @@ fun AppMenu(
     shortcuts: List<ShortcutEntry>,
     bounds: Rect,
     onDismiss: () -> Unit,
+    /** On the home screen and in the dock: Remove; elsewhere (the drawer, search) Add to home screen instead. */
+    onRemove: (() -> Unit)? = null,
 ) {
     val actions = LocalAppActions.current
     val groups = buildList {
@@ -81,15 +88,38 @@ fun AppMenu(
                             },
                         )
                     }
-                    1 -> DropdownMenuItem(
-                        text = { Text(stringResource(R.string.menu_app_info), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_info), contentDescription = null, modifier = Modifier.size(24.dp)) },
-                        shape = MenuDefaults.itemShape(0, 1).shape,
-                        onClick = {
-                            onDismiss()
-                            actions.appInfo(entry, bounds)
-                        },
-                    )
+                    1 -> {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.menu_app_info), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_info), contentDescription = null, modifier = Modifier.size(24.dp)) },
+                            shape = MenuDefaults.itemShape(0, 2).shape,
+                            onClick = {
+                                onDismiss()
+                                actions.appInfo(entry, bounds)
+                            },
+                        )
+                        if (onRemove != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_remove), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.size(24.dp)) },
+                                shape = MenuDefaults.itemShape(1, 2).shape,
+                                onClick = {
+                                    onDismiss()
+                                    onRemove()
+                                },
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_add_to_home), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                leadingIcon = { Icon(painterResource(R.drawable.ic_add_to_home_screen), contentDescription = null, modifier = Modifier.size(24.dp)) },
+                                shape = MenuDefaults.itemShape(1, 2).shape,
+                                onClick = {
+                                    onDismiss()
+                                    actions.addToHome(entry)
+                                },
+                            )
+                        }
+                    }
                     else -> {
                         val error = MaterialTheme.colorScheme.error
                         DropdownMenuItem(

@@ -1,0 +1,226 @@
+package sh.hnet.launcher.layout
+
+import sh.hnet.launcher.apps.AppKey
+import sh.hnet.launcher.apps.Profile
+
+/** A cell on a page. */
+data class Cell(val page: Int, val x: Int, val y: Int)
+
+/** Where a removed item stood, for Undo (LOGIKA §12.4). */
+sealed interface Where {
+    data class OnPage(val page: Int, val x: Int, val y: Int, val spanX: Int, val spanY: Int) : Where
+    data class InDock(val index: Int) : Where
+}
+
+/** An item taken off the home screen, and where it was. */
+data class Removed(val item: Item, val where: Where)
+
+/**
+ * The layout's operations (LOGIKA §3, §12–§14), each a pure function from a layout to a new one. Grids are looked at
+ * per page as a matrix of taken cells; "first free" goes page by page, row by row. Pure Kotlin, unit-tested.
+ */
+object LayoutOps {
+    /** The cells of [page] taken by items other than [except]: `taken[x][y]`. */
+    fun occupancy(grid: Grid, page: Int, except: Long? = null): Array<BooleanArray> {
+        val taken = Array(grid.columns) { BooleanArray(grid.rows) }
+        grid.pages.getOrNull(page)?.items?.forEach { placed ->
+            if (placed.item.id == except) return@forEach
+            for (x in placed.x until minOf(placed.x + placed.spanX, grid.columns)) {
+                for (y in placed.y until minOf(placed.y + placed.spanY, grid.rows)) taken[x][y] = true
+            }
+        }
+        return taken
+    }
+
+    fun fits(taken: Array<BooleanArray>, x: Int, y: Int, w: Int, h: Int): Boolean {
+        val columns = taken.size
+        val rows = taken.firstOrNull()?.size ?: 0
+        if (x < 0 || y < 0 || x + w > columns || y + h > rows) return false
+        for (cx in x until x + w) for (cy in y until y + h) if (taken[cx][cy]) return false
+        return true
+    }
+
+    /** The first free place for a [w] × [h] item from [fromPage] on, row by row; null when every page is full. */
+    fun firstFree(grid: Grid, w: Int = 1, h: Int = 1, fromPage: Int = 0): Cell? {
+        for (page in fromPage until grid.pages.size) {
+            val taken = occupancy(grid, page)
+            for (y in 0..grid.rows - h) for (x in 0..grid.columns - w) if (fits(taken, x, y, w, h)) return Cell(page, x, y)
+        }
+        return null
+    }
+
+    /** The free place for a [w] × [h] item on [page] nearest to [x], [y] (centers; ties row by row); null when the page has none. */
+    fun nearestFree(grid: Grid, page: Int, w: Int, h: Int, x: Int, y: Int, except: Long? = null): Cell? {
+        val taken = occupancy(grid, page, except)
+        var best: Cell? = null
+        var bestDistance = Int.MAX_VALUE
+        for (cy in 0..grid.rows - h) for (cx in 0..grid.columns - w) {
+            if (!fits(taken, cx, cy, w, h)) continue
+            val distance = (cx - x) * (cx - x) + (cy - y) * (cy - y)
+            if (distance < bestDistance) {
+                bestDistance = distance
+                best = Cell(page, cx, cy)
+            }
+        }
+        return best
+    }
+
+    /** A new item id and the layout that counts it. */
+    fun newId(layout: Layout): Pair<Layout, Long> = layout.copy(nextId = layout.nextId + 1) to layout.nextId
+
+    fun grid(layout: Layout, size: String = Layout.COMPACT): Grid? = layout.grids[size]
+
+    private fun withGrid(layout: Layout, size: String, grid: Grid) = layout.copy(grids = layout.grids + (size to grid))
+
+    /** [item] in the first free cell (SPEC §10.2 Add to home screen, §4.1 new apps), on a new last page when all are full. */
+    fun addToFirstFree(layout: Layout, item: Item, size: String = Layout.COMPACT): Pair<Layout, Cell> {
+        val grid = grid(layout, size) ?: error("no $size grid")
+        val cell = firstFree(grid) ?: Cell(grid.pages.size, 0, 0)
+        val pages = if (cell.page < grid.pages.size) grid.pages else grid.pages + Page()
+        val page = pages[cell.page]
+        val placed = pages.toMutableList().apply { this[cell.page] = page.copy(items = page.items + Placed(item, cell.x, cell.y)) }
+        return withGrid(layout, size, grid.copy(pages = placed)) to cell
+    }
+
+    /** [id] taken off a page or the dock, with where it was; the layout unchanged and null when it isn't there. */
+    fun remove(layout: Layout, id: Long, size: String = Layout.COMPACT): Pair<Layout, Removed?> {
+        val dockIndex = layout.dock.indexOfFirst { it.id == id }
+        if (dockIndex >= 0) {
+            return layout.copy(dock = layout.dock.filterIndexed { i, _ -> i != dockIndex }) to Removed(layout.dock[dockIndex], Where.InDock(dockIndex))
+        }
+        val grid = grid(layout, size) ?: return layout to null
+        grid.pages.forEachIndexed { pageIndex, page ->
+            val placed = page.items.firstOrNull { it.item.id == id } ?: return@forEachIndexed
+            val pages = grid.pages.toMutableList().apply { this[pageIndex] = page.copy(items = page.items - placed) }
+            return withGrid(layout, size, grid.copy(pages = pages)) to
+                Removed(placed.item, Where.OnPage(pageIndex, placed.x, placed.y, placed.spanX, placed.spanY))
+        }
+        return layout to null
+    }
+
+    /**
+     * Undo of a removal (LOGIKA §12.4): back in the same place if it is free, else the nearest free one on that page,
+     * else the first free one on the pages, else a new last page. A dock item goes back to its index.
+     */
+    fun undo(layout: Layout, removed: Removed, size: String = Layout.COMPACT): Layout = when (val where = removed.where) {
+        is Where.InDock -> layout.copy(dock = layout.dock.toMutableList().apply { add(where.index.coerceIn(0, layout.dock.size), removed.item) })
+        is Where.OnPage -> {
+            val grid = grid(layout, size) ?: return layout
+            val w = minOf(where.spanX, grid.columns)
+            val h = minOf(where.spanY, grid.rows)
+            val page = where.page.coerceAtMost(grid.pages.size - 1)
+            val cell = Cell(page, where.x, where.y).takeIf { fits(occupancy(grid, page), it.x, it.y, w, h) }
+                ?: nearestFree(grid, page, w, h, where.x, where.y)
+                ?: firstFree(grid, w, h)
+            if (cell == null) {
+                withGrid(layout, size, grid.copy(pages = grid.pages + Page(listOf(Placed(removed.item, 0, 0, w, h)))))
+            } else {
+                val pages = grid.pages.toMutableList()
+                pages[cell.page] = pages[cell.page].copy(items = pages[cell.page].items + Placed(removed.item, cell.x, cell.y, w, h))
+                withGrid(layout, size, grid.copy(pages = pages))
+            }
+        }
+    }
+
+    /** Whether [app] has an icon anywhere on the home screen: pages, the dock, the folders in them. */
+    fun containsApp(layout: Layout, app: AppKey): Boolean {
+        fun Item.has(): Boolean = when (this) {
+            is AppItem -> this.app == app
+            is FolderItem -> items.any { it.has() }
+            else -> false
+        }
+        return layout.dock.any { it.has() } || layout.grids.values.any { grid -> grid.pages.any { page -> page.items.any { it.item.has() } } }
+    }
+
+    /**
+     * Everything of [packageName] in [profile] off the home screen (LOGIKA §14.2): its apps and shortcuts on pages, in
+     * the dock and in folders; a folder left with one item becomes that item in its place, an empty one goes. Cells
+     * stay empty, nothing moves. The drawer's folders lose the app the same way.
+     */
+    fun removePackage(layout: Layout, packageName: String, profile: Profile): Layout = removeWhere(layout) { item ->
+        when (item) {
+            is AppItem -> item.app.packageName == packageName && item.app.profile == profile
+            is ShortcutItem -> item.shortcut.packageName == packageName && item.shortcut.profile == profile
+            is WidgetItem -> item.provider.substringBefore('/') == packageName && item.profile == profile
+            is FolderItem -> false
+        }
+    }
+
+    /** Every item [gone] says off the home screen, folders included, as [removePackage] does it. */
+    fun removeWhere(layout: Layout, gone: (Item) -> Boolean): Layout {
+        fun Item.belongs(): Boolean = this !is FolderItem && gone(this)
+        fun Item.cleaned(): Item? = when {
+            belongs() -> null
+            this is FolderItem -> {
+                val left = items.filterNot { it.belongs() }
+                when (left.size) {
+                    items.size -> this
+                    0 -> null
+                    1 -> left.single()
+                    else -> copy(items = left)
+                }
+            }
+            else -> this
+        }
+        val grids = layout.grids.mapValues { (_, grid) ->
+            grid.copy(pages = grid.pages.map { page -> page.copy(items = page.items.mapNotNull { placed -> placed.item.cleaned()?.let { placed.copy(item = it) } }) })
+        }
+        val folders = layout.drawerFolders.mapValues { (_, list) -> list.mapNotNull { it.cleaned() as? FolderItem } }
+        return layout.copy(grids = grids, dock = layout.dock.mapNotNull { it.cleaned() }, drawerFolders = folders)
+    }
+
+    /** Pages left empty go, except the first (SPEC §4.1). */
+    fun dropEmptyPages(grid: Grid): Grid {
+        val kept = grid.pages.filterIndexed { index, page -> index == 0 || page.items.isNotEmpty() }
+        return grid.copy(pages = kept)
+    }
+
+    /**
+     * The grid at [columns] × [rows] ([D1], LOGIKA §3.3): items stay where they fit; the others go to the nearest free
+     * place on their page, and when it has none to a new page right after it. Spans larger than the new grid shrink.
+     */
+    fun resize(grid: Grid, columns: Int, rows: Int): Grid {
+        val out = mutableListOf<Page>()
+        for (page in grid.pages) {
+            var current = Grid(columns, rows, listOf(Page()))
+            val moved = mutableListOf<Placed>()
+            for (placed in page.items) {
+                val w = minOf(placed.spanX, columns)
+                val h = minOf(placed.spanY, rows)
+                val sized = placed.copy(spanX = w, spanY = h)
+                if (fits(occupancy(current, 0), placed.x, placed.y, w, h)) current = current.withItem(0, sized) else moved += sized
+            }
+            val overflow = mutableListOf<Grid>()
+            for (placed in moved) {
+                val near = nearestFree(current, 0, placed.spanX, placed.spanY, placed.x.coerceAtMost(columns - 1), placed.y.coerceAtMost(rows - 1))
+                if (near != null) {
+                    current = current.withItem(0, placed.copy(x = near.x, y = near.y))
+                    continue
+                }
+                // The pages added after this one, filled in turn
+                val target = overflow.indexOfFirst { firstFree(it, placed.spanX, placed.spanY) != null }
+                val extra = if (target >= 0) overflow[target] else Grid(columns, rows, listOf(Page())).also { overflow += it }
+                val index = if (target >= 0) target else overflow.lastIndex
+                val cell = firstFree(extra, placed.spanX, placed.spanY)!!
+                overflow[index] = extra.withItem(0, placed.copy(x = cell.x, y = cell.y))
+            }
+            out += current.pages[0]
+            overflow.forEach { out += it.pages[0] }
+        }
+        return Grid(columns, rows, out.ifEmpty { listOf(Page()) })
+    }
+
+    private fun Grid.withItem(page: Int, placed: Placed): Grid =
+        copy(pages = pages.toMutableList().apply { this[page] = this[page].copy(items = this[page].items + placed) })
+
+    /**
+     * The starting layout (LOGIKA §14.4, [D3]): [dock] in the dock and [firstRow] in the first row of page 1, as many
+     * as fit. Ids from 1.
+     */
+    fun starting(columns: Int, rows: Int, dock: List<AppKey>, firstRow: List<AppKey>): Layout {
+        var id = 1L
+        val dockItems = dock.map { AppItem(id++, it) }
+        val row = firstRow.take(columns).mapIndexed { x, app -> Placed(AppItem(id++, app), x, 0) }
+        return Layout(nextId = id, grids = mapOf(Layout.COMPACT to Grid(columns, rows, listOf(Page(row)))), dock = dockItems)
+    }
+}

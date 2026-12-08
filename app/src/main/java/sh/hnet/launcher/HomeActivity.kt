@@ -1,6 +1,10 @@
 package sh.hnet.launcher
 
 import android.app.ActivityManager
+import android.app.WallpaperColors
+import android.app.WallpaperManager
+import android.os.Handler
+import android.os.Looper
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -12,6 +16,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.function.Consumer
 import kotlinx.coroutines.flow.MutableSharedFlow
 import sh.hnet.launcher.about.WhatsNew
@@ -33,12 +41,27 @@ class HomeActivity : ComponentActivity() {
         blurSupported.value = enabled && !getSystemService(ActivityManager::class.java).isLowRamDevice
     }
 
+    /** The wallpaper says dark text reads better on it (SPEC §4.4); followed while the screen lives. */
+    private val darkText = mutableStateOf(false)
+    private val wallpaperColors = WallpaperManager.OnColorsChangedListener { colors, which ->
+        if (which and WallpaperManager.FLAG_SYSTEM != 0) darkText.value = colors.supportsDarkText()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Transparent bars with light icons over the wallpaper until the wallpaper's own colors decide (stage 2)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT), navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) WhatsNew.recordStart(this)
-        (application as LauncherApplication).apps.start()
+        val app = application as LauncherApplication
+        app.apps.start()
+        app.home.start()
+        val wallpapers = WallpaperManager.getInstance(this)
+        // Off the main thread: the system may extract the colors for this call
+        lifecycleScope.launch(Dispatchers.IO) {
+            val dark = wallpapers.getWallpaperColors(WallpaperManager.FLAG_SYSTEM).supportsDarkText()
+            withContext(Dispatchers.Main) { darkText.value = dark }
+        }
+        wallpapers.addOnColorsChangedListener(wallpaperColors, Handler(Looper.getMainLooper()))
         // Called at once with the current state, then on every change
         windowManager.addCrossWindowBlurEnabledListener(mainExecutor, blurListener)
         // Back on the home screen goes nowhere: finishing the activity would only make the system start it again
@@ -47,6 +70,7 @@ class HomeActivity : ComponentActivity() {
             LauncherTheme {
                 HomeScreen(
                     blurSupported = blurSupported.value,
+                    darkText = darkText.value,
                     homePresses = homePresses,
                     onWindowBlur = { window.setBackgroundBlurRadius(it) },
                     onSheetOver = ::setLightBars,
@@ -66,7 +90,14 @@ class HomeActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_MAIN) homePresses.tryEmit(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
 
+    override fun onStop() {
+        // What changed on the home screen is on disk before the process may go
+        (application as LauncherApplication).home.flush()
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperColors)
         windowManager.removeCrossWindowBlurEnabledListener(blurListener)
         super.onDestroy()
     }
@@ -83,3 +114,5 @@ class HomeActivity : ComponentActivity() {
         startActivity(Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
+
+private fun WallpaperColors?.supportsDarkText(): Boolean = this != null && colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0

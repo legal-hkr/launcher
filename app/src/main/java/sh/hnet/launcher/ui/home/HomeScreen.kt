@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -21,14 +20,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
@@ -47,6 +43,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.app.WallpaperManager
+import android.content.Intent
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import kotlinx.coroutines.launch
+import sh.hnet.launcher.layout.Layout
+import sh.hnet.launcher.ui.components.LocalOpenMenus
+import sh.hnet.launcher.ui.components.OpenMenus
 import androidx.compose.ui.layout.onSizeChanged
 import sh.hnet.launcher.ui.components.LocalSnackbarLift
 import androidx.compose.runtime.CompositionLocalProvider
@@ -67,10 +74,7 @@ import sh.hnet.launcher.search.WebQuery
 import sh.hnet.launcher.ui.drawer.SheetMode
 import sh.hnet.launcher.ui.drawer.WebRow
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -106,6 +110,9 @@ private val FLING_VELOCITY = 400.dp
 /** How long a launch from search may take to hide the launcher before the sheet closes anyway. */
 private const val LAUNCH_SETTLE_MS = 1000L
 
+/** The smallest icon, at the largest font scale on the shortest window. */
+private val MIN_ICON = 32.dp
+
 /** A pull down on the home screen this long opens search (SPEC §4.8). */
 private val PULL_FOR_SEARCH = 64.dp
 
@@ -122,6 +129,7 @@ private val PULL_FOR_SEARCH = 64.dp
 @Composable
 fun HomeScreen(
     blurSupported: Boolean,
+    darkText: Boolean,
     homePresses: Flow<Boolean>,
     onWindowBlur: (Int) -> Unit,
     onSheetOver: (lightBars: Boolean) -> Unit,
@@ -129,6 +137,12 @@ fun HomeScreen(
 ) {
     val app = LocalContext.current.applicationContext as LauncherApplication
     val appList by app.apps.apps.collectAsStateWithLifecycle()
+    val layout by app.home.layout.collectAsStateWithLifecycle()
+    val grid = layout?.grids?.get(Layout.COMPACT)
+    val pager = rememberPagerState { grid?.pages?.size ?: 1 }
+    val menus = remember { OpenMenus() }
+    val wallpaperScroll by app.preferences.wallpaperScroll.collectAsStateWithLifecycle(true)
+    val darkTextNow by rememberUpdatedState(darkText)
     val recentKeys by app.recents.apps.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     val view = LocalView.current
@@ -160,13 +174,24 @@ fun HomeScreen(
     val blur by rememberUpdatedState(blurSupported)
 
     LaunchedEffect(Unit) {
-        homePresses.collect { inFront -> if (inFront) drawer.close() else drawer.snapClosed() }
+        // Home on the home screen: first what is open closes; with nothing open, back to page 1 (SPEC §4.1)
+        homePresses.collect { inFront ->
+            val somethingOpen = drawer.isOpen || menus.open > 0
+            menus.dismissAll()
+            when {
+                !inFront -> drawer.snapClosed()
+                somethingOpen -> drawer.close()
+                // Its own coroutine: a touch that stops the scroll must not end this collector (Home would stop working)
+                pager.currentPage != 0 -> scope.launch { pager.animateScrollToPage(0) }
+            }
+        }
     }
     LaunchedEffect(Unit) {
         snapshotFlow { if (blur) (drawer.progress * blurPx).roundToInt() else 0 }.distinctUntilChanged().collect(onWindowBlur)
     }
     LaunchedEffect(dark) {
-        snapshotFlow { drawer.progress > 0.5f && !dark }.distinctUntilChanged().collect(onSheetOver)
+        // Over the sheet the bars follow the theme; over the wallpaper, its hint for dark text (SPEC §4.4)
+        snapshotFlow { if (drawer.progress > 0.5f) !dark else darkTextNow }.distinctUntilChanged().collect(onSheetOver)
     }
     // After a committed Back the sheet leaves as the gesture left it (lower, smaller); the gesture's offset resets once it is closed
     LaunchedEffect(Unit) {
@@ -262,6 +287,59 @@ fun HomeScreen(
     val couldNotShowInfo = stringResource(R.string.error_app_info_not_opened)
     val couldNotUninstall = stringResource(R.string.error_uninstall_not_opened)
     val couldNotPause = stringResource(R.string.error_work_not_changed)
+    val addedText = stringResource(R.string.msg_added_to_home)
+    val removedText = stringResource(R.string.msg_removed_from_home)
+    val undoLabel = stringResource(R.string.button_undo)
+    val addedToHome: (AppEntry) -> Unit = { entry ->
+        app.home.addToHome(entry)?.let { page ->
+            scope.launch {
+                snackbars.currentSnackbarData?.dismiss()
+                snackbars.showSnackbar(addedText.format(page))
+            }
+        }
+    }
+    // Remove acts at once; Undo in the snackbar puts it back (SPEC §7.2)
+    val removedFromHome: (Long, String) -> Unit = { id, label ->
+        app.home.remove(id)?.let { removed ->
+            scope.launch {
+                snackbars.currentSnackbarData?.dismiss()
+                if (snackbars.showSnackbar(removedText.format(label), actionLabel = undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                    app.home.undo(removed)
+                }
+            }
+        }
+    }
+    val addedToHomeNow by rememberUpdatedState(addedToHome)
+    val removedFromHomeNow by rememberUpdatedState(removedFromHome)
+    val couldNotWallpaper = stringResource(R.string.error_wallpaper_not_opened)
+    val openWallpaper: () -> Unit = {
+        try {
+            context.startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
+        } catch (e: ActivityNotFoundException) {
+            failed(couldNotWallpaper, e)
+        }
+    }
+    val layoutUnreadable = stringResource(R.string.error_layout_unreadable)
+    LaunchedEffect(Unit) {
+        app.home.problems.collect { problem ->
+            failed(layoutUnreadable, problem)
+            app.home.problemShown()
+        }
+    }
+    // The wallpaper moves with the pages (SPEC §4.1), when so set
+    LaunchedEffect(pager, wallpaperScroll) {
+        val wallpapers = WallpaperManager.getInstance(context)
+        snapshotFlow { (pager.currentPage + pager.currentPageOffsetFraction) to pager.pageCount }.collect { (position, count) ->
+            val token = view.windowToken ?: return@collect
+            if (wallpaperScroll && count > 1) {
+                wallpapers.setWallpaperOffsetSteps(1f / (count - 1), 1f)
+                wallpapers.setWallpaperOffsets(token, (position / (count - 1)).coerceIn(0f, 1f), 0.5f)
+            } else {
+                wallpapers.setWallpaperOffsetSteps(0f, 0f)
+                wallpapers.setWallpaperOffsets(token, 0.5f, 0.5f)
+            }
+        }
+    }
     val openShortcutNow by rememberUpdatedState(openShortcut)
     val failedNow by rememberUpdatedState(failed)
     val couldNotShowInfoNow by rememberUpdatedState(couldNotShowInfo)
@@ -286,6 +364,8 @@ fun HomeScreen(
                 }
             },
             menuShortcuts = { app.apps.menuShortcuts(it) },
+            addToHome = { entry -> addedToHomeNow(entry) },
+            removeFromHome = { id, label -> removedFromHomeNow(id, label) },
         )
     }
     val pauseProfile: (Profile, Boolean) -> Unit = { profile, pause ->
@@ -306,6 +386,15 @@ fun HomeScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 4.dp
         val travelPx = with(density) { (maxHeight - top).toPx() }
+        // The icon size (SPEC §4.2): 56 dp, but no wider than the cell less 12 dp, and small enough that icon, gap and
+        // label fit a row at the font scale in use; the dock and the drawer use the same
+        val columns = grid?.columns ?: 4
+        val rows = grid?.rows ?: 5
+        val insets = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val labelHeight = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+        val fixed = insets + 8.dp + 16.dp + 6.dp + 24.dp + 24.dp + 56.dp + 12.dp
+        val byHeight = (maxHeight - fixed - (6.dp + labelHeight) * rows) / (rows + 1)
+        val iconSize = minOf(56.dp, (maxWidth - 24.dp) / columns - 12.dp, byHeight).coerceAtLeast(MIN_ICON)
         drawer.travelPx = travelPx
 
         // The home screen: blurs, shrinks and fades as the drawer opens (only fades without blur)
@@ -340,28 +429,34 @@ fun HomeScreen(
                     }
                 },
         ) {
-            Column(
-                Modifier.fillMaxSize().safeDrawingPadding().padding(bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    stringResource(R.string.msg_in_development),
-                    style = MaterialTheme.typography.bodyLarge.copy(color = Color.White, shadow = Shadow(Color.Black, Offset(0f, 2f), blurRadius = 6f)),
-                )
-                FilledTonalButton(onClick = onOpenSettings) {
-                    Icon(painterResource(R.drawable.ic_settings), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                    Text(stringResource(R.string.title_settings), Modifier.padding(start = ButtonDefaults.IconSpacing))
+            // SPEC §4.1, from the top: the status bar, 8 dp, the grid; from the bottom: the navigation bar, 12 dp, the
+            // field, 24 dp, the dock, 24 dp, the page indicator, 16 dp
+            CompositionLocalProvider(LocalWallpaperText provides WallpaperText(darkText), LocalAppActions provides appActions, LocalOpenMenus provides menus) {
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    Spacer(Modifier.height(8.dp))
+                    if (grid != null) {
+                        Pages(
+                            grid = grid,
+                            pager = pager,
+                            iconSize = iconSize,
+                            apps = { appList.find(it) },
+                            onOpen = { entry, bounds -> openApp(entry, bounds, false) },
+                            onWallpaper = openWallpaper,
+                            onSettings = onOpenSettings,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    PageIndicator(pager.pageCount, pager.currentPage, Modifier.align(Alignment.CenterHorizontally))
+                    Spacer(Modifier.height(24.dp))
+                    Dock(layout?.dock.orEmpty(), iconSize, apps = { appList.find(it) }, onOpen = { entry, bounds -> openApp(entry, bounds, false) })
+                    Spacer(Modifier.height(24.dp))
+                    SearchField(onClick = { drawer.openSearch() }, modifier = Modifier.padding(horizontal = 16.dp))
+                    Spacer(Modifier.height(12.dp))
                 }
             }
-            SearchField(
-                onClick = { drawer.openSearch() },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp)
-                    .navigationBarsPadding()
-                    .padding(bottom = 12.dp),
-            )
         }
 
         if (drawer.isOpen) {
@@ -385,9 +480,10 @@ fun HomeScreen(
                     // The sheet takes every touch on it: nothing reaches the home screen under it
                     .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) }),
             ) {
-                CompositionLocalProvider(LocalAppActions provides appActions, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp) {
+                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp) {
                     AppDrawer(
                         drawer = drawer,
+                        columns = columns,
                         query = query,
                         // Private Space comes with stage 5, as a tile of its own
                         apps = appList.apps - Profile.PRIVATE,

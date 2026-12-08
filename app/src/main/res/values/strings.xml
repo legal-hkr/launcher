@@ -12,10 +12,20 @@
     <string name="msg_no_browser">No app to open the link</string>
 
     <!-- Home screen -->
-    <string name="msg_in_development">In development.</string>
     <string name="hint_search">Search</string>
     <string name="error_app_not_opened">Couldn’t open the app.</string>
     <string name="button_show">Show</string>
+
+    <!-- Pages and dock -->
+    <string name="menu_add_to_home">Add to home screen</string>
+    <string name="menu_remove">Remove</string>
+    <string name="menu_wallpaper">Wallpaper</string>
+    <string name="msg_removed_from_home">Removed from the home screen: %1$s</string>
+    <string name="msg_added_to_home">Added to page %1$d of the home screen</string>
+    <string name="button_undo">Undo</string>
+    <string name="content_description_page">Page %1$d of %2$d</string>
+    <string name="error_wallpaper_not_opened">Couldn’t open the wallpaper picker.</string>
+    <string name="error_layout_unreadable">The home screen’s layout couldn’t be read. The file was kept aside, and the starting layout is shown.</string>
 
     <!-- App drawer -->
     <string name="label_recent">Recently opened</string>

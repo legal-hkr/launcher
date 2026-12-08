@@ -1,0 +1,202 @@
+package sh.hnet.launcher.layout
+
+import android.content.Context
+import java.io.File
+import java.text.Collator
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import sh.hnet.launcher.Preferences
+import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.apps.AppKey
+import sh.hnet.launcher.apps.AppRepository
+import sh.hnet.launcher.apps.PackageEvent
+import sh.hnet.launcher.apps.Profile
+import sh.hnet.launcher.data.LayoutRead
+import sh.hnet.launcher.data.LayoutStore
+
+/**
+ * The home screen's layout as the process keeps it (LOGIKA §3–4, §14): read from `layout.json` once, the starting
+ * layout on a first start, changed only through [LayoutOps] on the main thread, written after every change. Follows
+ * the apps: a removed app's icons go, a new one lands in the first free cell when the setting says so.
+ */
+class HomeModel(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val apps: AppRepository,
+    private val preferences: Preferences,
+) {
+    private val store = LayoutStore(File(context.filesDir, "layout.json"), scope)
+    private val _layout = MutableStateFlow<Layout?>(null)
+    /** The layout; null until it is read (or made). */
+    val layout: StateFlow<Layout?> = _layout.asStateFlow()
+
+    private val _problems = MutableSharedFlow<UnreadableLayout>(replay = 1)
+    /** A layout file that couldn't be read (kept aside as `layout.json.broken`): the home screen reports it once. */
+    val problems: SharedFlow<UnreadableLayout> = _problems.asSharedFlow()
+
+    private var started = false
+
+    /** Reads the layout (or makes the starting one) and starts following the apps; once per process, main thread. */
+    fun start() {
+        if (started) return
+        started = true
+        // Events from the first moment on, kept until the layout is there: none is lost while it is read or made
+        val events = Channel<PackageEvent>(Channel.UNLIMITED)
+        scope.launch(Dispatchers.Main) { apps.events.collect { events.send(it) } }
+        scope.launch(Dispatchers.Main) {
+            val read = store.read()
+            val list = apps.apps.first { it.loaded }
+            val layout = when (read) {
+                is LayoutRead.Found -> dropMissing(read.layout)
+                LayoutRead.Missing -> starting(list.of(Profile.MAIN))
+                is LayoutRead.Broken -> {
+                    // A file that couldn't be put aside is never written over
+                    if (!read.keptAside) store.readOnly = true
+                    _problems.emit(read.error)
+                    starting(list.of(Profile.MAIN))
+                }
+            }
+            set(layout)
+            for (event in events) {
+                try {
+                    onPackage(event)
+                } catch (_: IOException) {
+                    // The settings couldn't be read (new apps on the home screen): this one event is skipped
+                }
+            }
+        }
+    }
+
+    /** The home screen has reported the unreadable file: not again on its next start. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun problemShown() = _problems.resetReplayCache()
+
+    /** Writes a change still waiting (the home screen goes to the background). */
+    fun flush() = store.flush()
+
+    /** [entry] in the first free cell (SPEC §10.2 Add to home screen); the page it went to, from 1. */
+    fun addToHome(entry: AppEntry): Int? {
+        val current = _layout.value?.takeIf { it.grids[Layout.COMPACT] != null } ?: return null
+        val (counted, id) = LayoutOps.newId(current)
+        val (layout, cell) = LayoutOps.addToFirstFree(counted, AppItem(id, entry.key))
+        set(layout)
+        return cell.page + 1
+    }
+
+    /** [id] off the home screen (SPEC §7.2 Remove); what Undo needs to put it back. */
+    fun remove(id: Long): Removed? {
+        val current = _layout.value ?: return null
+        val (layout, removed) = LayoutOps.remove(current, id)
+        if (removed != null) set(layout)
+        return removed
+    }
+
+    /** Puts [removed] back, unless its app was uninstalled meanwhile (it would hold a cell without an icon). */
+    fun undo(removed: Removed) {
+        val item = removed.item
+        if (item is AppItem && apps.apps.value.find(item.app) == null) return
+        _layout.value?.let { set(LayoutOps.undo(it, removed)) }
+    }
+
+    private fun set(layout: Layout) {
+        _layout.value = layout
+        store.save(layout)
+    }
+
+    private suspend fun onPackage(event: PackageEvent) {
+        when (event) {
+            is PackageEvent.Removed -> _layout.value?.let { set(LayoutOps.removePackage(it, event.packageName, event.profile)) }
+            // An update that renamed its launcher activity, a disabled app: icons whose activity is gone go
+            is PackageEvent.Changed -> _layout.value?.let { current ->
+                val pruned = withoutMissingActivities(current, event.packageName)
+                if (pruned != current) set(pruned)
+            }
+            is PackageEvent.Installed -> {
+                // New apps on the home screen (SPEC §4.1): personal and work, never Private Space; only icons not there yet
+                if (event.profile == Profile.PRIVATE || !preferences.newAppsOnHome.first()) return
+                // Read after the suspension: a change made meanwhile is kept
+                val current = _layout.value ?: return
+                var layout = current
+                for (entry in apps.apps.value.of(event.profile).filter { it.key.packageName == event.packageName }) {
+                    if (LayoutOps.containsApp(layout, entry.key)) continue
+                    val (counted, id) = LayoutOps.newId(layout)
+                    layout = LayoutOps.addToFirstFree(counted, AppItem(id, entry.key)).first
+                }
+                if (layout != current) set(layout)
+            }
+        }
+    }
+
+    /** The read layout without the apps removed while the launcher wasn't running (LOGIKA §14.2). */
+    private suspend fun dropMissing(layout: Layout): Layout {
+        val packages = mutableSetOf<Pair<String, Profile>>()
+        fun collect(item: Item) {
+            when (item) {
+                is AppItem -> packages += item.app.packageName to item.app.profile
+                is ShortcutItem -> packages += item.shortcut.packageName to item.shortcut.profile
+                is FolderItem -> item.items.forEach(::collect)
+                is WidgetItem -> Unit
+            }
+        }
+        layout.dock.forEach(::collect)
+        layout.grids.values.forEach { grid -> grid.pages.forEach { page -> page.items.forEach { collect(it.item) } } }
+        layout.drawerFolders.values.forEach { folders -> folders.forEach(::collect) }
+        var result = layout
+        for ((packageName, profile) in packages) {
+            if (!apps.isInstalled(packageName, profile)) result = LayoutOps.removePackage(result, packageName, profile)
+        }
+        return withoutMissingActivities(result, null)
+    }
+
+    /**
+     * [layout] without app icons whose activity isn't in the list while its profile is there and running (a paused
+     * work profile may list nothing, so it is left alone); only [packageName]'s when given.
+     */
+    private fun withoutMissingActivities(layout: Layout, packageName: String?): Layout {
+        val list = apps.apps.value
+        return LayoutOps.removeWhere(layout) { item ->
+            item is AppItem &&
+                (packageName == null || item.app.packageName == packageName) &&
+                item.app.profile in list.users && item.app.profile !in list.paused &&
+                list.find(item.app) == null
+        }
+    }
+
+    /**
+     * The starting layout (LOGIKA §14.4, [D3]): the default phone, SMS, browser and camera in the dock; the family's
+     * Kalendarz, Galeria, Muzyka and Kontakty in the first row of page 1, filled up with other apps A–Ż.
+     */
+    private suspend fun starting(main: List<AppEntry>): Layout {
+        val defaults = apps.defaultApps()
+        fun first(packageName: String?): AppKey? = packageName?.let { name -> main.firstOrNull { it.key.packageName == name }?.key }
+        val dock = listOf(defaults.phone, defaults.sms, defaults.browser, defaults.camera).mapNotNull(::first).distinct()
+        val columns = startingColumns()
+        val family = FAMILY.mapNotNull(::first).filter { it !in dock }
+        val collator = Collator.getInstance(context.resources.configuration.locales[0])
+        val others = main.filter { it.key !in dock && it.key !in family }.sortedWith { a, b -> collator.compare(a.label, b.label) }.map { it.key }
+        // The first row: the family's four, filled up to four with others (LOGIKA §14.4)
+        return LayoutOps.starting(columns, ROWS, dock, (family + others).take(FIRST_ROW))
+    }
+
+    /** 4 columns up to 411 dp of width, 5 from 412 dp (SPEC §4.1); a setting from stage 2c. */
+    private fun startingColumns(): Int {
+        val width = minOf(context.resources.configuration.screenWidthDp, context.resources.configuration.screenHeightDp)
+        return if (width >= 412) 5 else 4
+    }
+
+    private companion object {
+        const val ROWS = 5
+        const val FIRST_ROW = 4
+        val FAMILY = listOf("sh.hnet.calendar", "sh.hnet.gallery", "sh.hnet.music", "sh.hnet.contacts")
+    }
+}
