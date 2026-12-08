@@ -13,6 +13,12 @@
 
     <!-- Home screen -->
     <string name="msg_in_development">W przygotowaniu.</string>
+    <string name="hint_search">Szukaj</string>
+    <string name="error_app_not_opened">Nie udało się otworzyć aplikacji.</string>
+    <string name="button_show">Pokaż</string>
+
+    <!-- App drawer -->
+    <string name="label_recent">Ostatnio otwierane</string>
 
     <!-- Settings -->
     <string name="title_settings">Ustawienia</string>

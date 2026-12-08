@@ -1,12 +1,23 @@
 package sh.hnet.launcher
 
 import android.app.Application
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import sh.hnet.launcher.apps.AppRepository
+import sh.hnet.launcher.data.RecentAppsStore
+import sh.hnet.launcher.icons.IconCache
 
+/** The launcher's state lives in the process, not in an activity (LOGIKA §1): the home screen and the settings share it. */
 class LauncherApplication : Application() {
     /** Work that outlives a screen; lives as long as the process. */
     val appScope = CoroutineScope(SupervisorJob())
 
     val preferences: Preferences by lazy { Preferences(this) }
+
+    val apps: AppRepository by lazy { AppRepository(this, appScope) }
+
+    val icons: IconCache by lazy { IconCache(this) }
+
+    val recents: RecentAppsStore by lazy { RecentAppsStore(File(filesDir, "recent.json"), appScope) }
 }

@@ -1,0 +1,102 @@
+package sh.hnet.launcher.icons
+
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.BlurMaskFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.createBitmap
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.toPath
+import kotlin.math.ceil
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.apps.AppKey
+
+/** An icon's shadow, drawn [padding] px out of the icon's box on every side. */
+class IconShadow(val image: ImageBitmap, val padding: Int)
+
+/**
+ * The apps' icons as the launcher draws them (LOGIKA §6), in memory only: nothing about the installed apps is written
+ * to disk. An icon is kept without its shape – the background and foreground of the adaptive icon, cropped as the
+ * system crops them – and the shape is applied when drawing, so a new shape needs no new bitmaps and a pressed icon
+ * can morph. The shadow depends only on the shape and the size, so one bitmap serves every icon.
+ */
+class IconCache(private val context: Context) {
+    private data class Key(val app: AppKey, val stamp: Long, val sizePx: Int)
+
+    private val dispatcher = Dispatchers.Default.limitedParallelism(2)
+    private val budget = context.getSystemService(ActivityManager::class.java).memoryClass * 1024 * 1024 / 8
+    private val icons = object : LruCache<Key, ImageBitmap>(budget) {
+        override fun sizeOf(key: Key, value: ImageBitmap) = value.width * value.height * 4
+    }
+    private val shadows = HashMap<Pair<RoundedPolygon, Int>, IconShadow>()
+
+    /** The icon if it is ready, for the first frame; otherwise null and [load] makes it. */
+    fun peek(entry: AppEntry, sizePx: Int): ImageBitmap? = icons.get(Key(entry.key, entry.stamp, sizePx))
+
+    suspend fun load(entry: AppEntry, sizePx: Int): ImageBitmap {
+        val key = Key(entry.key, entry.stamp, sizePx)
+        icons.get(key)?.let { return it }
+        return withContext(dispatcher) { render(entry, sizePx).also { icons.put(key, it) } }
+    }
+
+    private fun render(entry: AppEntry, sizePx: Int): ImageBitmap {
+        val drawable = entry.info.getIcon(context.resources.displayMetrics.densityDpi)
+        val bitmap = createBitmap(sizePx, sizePx)
+        val canvas = Canvas(bitmap)
+        if (drawable is AdaptiveIconDrawable) {
+            // The layers are a quarter larger than the icon on every side; the icon shows their middle, as the system's mask does
+            val extra = (sizePx * AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
+            listOfNotNull(drawable.background, drawable.foreground).forEach { layer ->
+                layer.setBounds(-extra, -extra, sizePx + extra, sizePx + extra)
+                layer.draw(canvas)
+            }
+        } else {
+            // An old icon without layers: smaller, on white, as the system shows it
+            canvas.drawColor(Color.WHITE)
+            val inner = (sizePx * LEGACY_SCALE).roundToInt()
+            val start = (sizePx - inner) / 2
+            drawable.setBounds(start, start, start + inner, start + inner)
+            drawable.draw(canvas)
+        }
+        return bitmap.asImageBitmap()
+    }
+
+    /** The shadow under every icon of [shape] at [sizePx] (SPEC §4.2: y 1 dp, blur 1 dp, black 14 %); made once. */
+    fun shadow(shape: RoundedPolygon, sizePx: Int): IconShadow = synchronized(shadows) {
+        shadows.getOrPut(shape to sizePx) {
+            val density = context.resources.displayMetrics.density
+            val blur = SHADOW_BLUR_DP * density
+            val offset = SHADOW_OFFSET_DP * density
+            val padding = ceil(blur * 2 + offset).toInt()
+            val bitmap = createBitmap(sizePx + 2 * padding, sizePx + 2 * padding)
+            val path = shape.toPath()
+            path.transform(Matrix().apply {
+                setScale(sizePx.toFloat(), sizePx.toFloat())
+                postTranslate(padding.toFloat(), padding + offset)
+            })
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(SHADOW_ALPHA, 0, 0, 0)
+                maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+            }
+            Canvas(bitmap).drawPath(path, paint)
+            IconShadow(bitmap.asImageBitmap(), padding)
+        }
+    }
+
+    private companion object {
+        const val LEGACY_SCALE = 0.7f
+        const val SHADOW_BLUR_DP = 1f
+        const val SHADOW_OFFSET_DP = 1f
+        const val SHADOW_ALPHA = 36 // 14 % of 255
+    }
+}

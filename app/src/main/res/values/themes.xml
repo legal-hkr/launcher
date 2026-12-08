@@ -6,9 +6,13 @@
         <item name="android:windowNoTitle">true</item>
     </style>
 
-    <!-- The home screen stands on the wallpaper: the window shows it and draws no background of its own. -->
+    <!-- The home screen stands on the wallpaper: the window shows it and draws no background of its own. Translucent,
+         because Window.setBackgroundBlurRadius (the wallpaper blurred behind the drawer) applies only to a window
+         whose theme says so: DecorView.updateBackgroundBlurRadius checks mWindow.isTranslucent(), read from
+         windowIsTranslucent; a transparent background alone is not enough. -->
     <style name="Theme.Launcher.Home">
         <item name="android:windowShowWallpaper">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
     </style>
 </resources>

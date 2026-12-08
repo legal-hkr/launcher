@@ -2,7 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- No permissions in the skeleton. Each comes with the stage that needs it and is listed in CLAUDE.md; never INTERNET. -->
+    <!-- No permissions yet. Each comes with the stage that needs it and is listed in CLAUDE.md; never INTERNET. -->
+
+    <!-- Package visibility without QUERY_ALL_PACKAGES (LOGIKA §2): every app with a launcher icon. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:name=".LauncherApplication"
