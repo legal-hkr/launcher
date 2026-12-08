@@ -8,6 +8,8 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.Drawable
+import android.content.pm.LauncherApps
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -19,7 +21,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import sh.hnet.launcher.apps.AppEntry
-import sh.hnet.launcher.apps.AppKey
+import sh.hnet.launcher.apps.ShortcutEntry
 
 /** An icon's shadow, drawn [padding] px out of the icon's box on every side. */
 class IconShadow(val image: ImageBitmap, val padding: Int)
@@ -31,7 +33,8 @@ class IconShadow(val image: ImageBitmap, val padding: Int)
  * can morph. The shadow depends only on the shape and the size, so one bitmap serves every icon.
  */
 class IconCache(private val context: Context) {
-    private data class Key(val app: AppKey, val stamp: Long, val sizePx: Int)
+    /** [id] is an `AppKey` or a `ShortcutKey`; [stamp] changes when the icon may have. */
+    private data class Key(val id: Any, val stamp: Long, val sizePx: Int)
 
     private val dispatcher = Dispatchers.Default.limitedParallelism(2)
     private val budget = context.getSystemService(ActivityManager::class.java).memoryClass * 1024 * 1024 / 8
@@ -40,17 +43,39 @@ class IconCache(private val context: Context) {
     }
     private val shadows = HashMap<Pair<RoundedPolygon, Int>, IconShadow>()
 
+    private val launcherApps = context.getSystemService(LauncherApps::class.java)
+    private val densityDpi get() = context.resources.displayMetrics.densityDpi
+
     /** The icon if it is ready, for the first frame; otherwise null and [load] makes it. */
     fun peek(entry: AppEntry, sizePx: Int): ImageBitmap? = icons.get(Key(entry.key, entry.stamp, sizePx))
 
-    suspend fun load(entry: AppEntry, sizePx: Int): ImageBitmap {
-        val key = Key(entry.key, entry.stamp, sizePx)
+    suspend fun load(entry: AppEntry, sizePx: Int): ImageBitmap? =
+        load(Key(entry.key, entry.stamp, sizePx)) { entry.info.getIcon(densityDpi) }
+
+    fun peek(entry: ShortcutEntry, sizePx: Int): ImageBitmap? = icons.get(Key(entry.key, entry.info.lastChangedTimestamp, sizePx))
+
+    /** A shortcut's own icon; null when it has none (the app's icon stands in, drawn by the caller). */
+    suspend fun load(entry: ShortcutEntry, sizePx: Int): ImageBitmap? =
+        load(Key(entry.key, entry.info.lastChangedTimestamp, sizePx)) {
+            try {
+                launcherApps.getShortcutIconDrawable(entry.info, densityDpi)
+            } catch (_: IllegalStateException) {
+                // The profile was locked meanwhile
+                null
+            } catch (_: SecurityException) {
+                // No longer the home app
+                null
+            }
+        }
+
+    private suspend fun load(key: Key, drawable: () -> Drawable?): ImageBitmap? {
         icons.get(key)?.let { return it }
-        return withContext(dispatcher) { render(entry, sizePx).also { icons.put(key, it) } }
+        return withContext(dispatcher) {
+            drawable()?.let { render(it, key.sizePx) }?.also { icons.put(key, it) }
+        }
     }
 
-    private fun render(entry: AppEntry, sizePx: Int): ImageBitmap {
-        val drawable = entry.info.getIcon(context.resources.displayMetrics.densityDpi)
+    private fun render(drawable: Drawable, sizePx: Int): ImageBitmap {
         val bitmap = createBitmap(sizePx, sizePx)
         val canvas = Canvas(bitmap)
         if (drawable is AdaptiveIconDrawable) {

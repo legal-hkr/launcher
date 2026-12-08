@@ -58,7 +58,7 @@ class HomeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        (application as LauncherApplication).apps.checkProfiles()
+        (application as LauncherApplication).apps.onHomeResumed()
     }
 
     override fun onNewIntent(intent: Intent) {

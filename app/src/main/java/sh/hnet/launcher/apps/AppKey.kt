@@ -20,3 +20,7 @@ enum class Profile {
 data class AppKey(val component: String, val profile: Profile) {
     val packageName: String get() = component.substringBefore('/')
 }
+
+/** One app shortcut: its app's [packageName], its [id] there, and the [profile]. */
+@Serializable
+data class ShortcutKey(val packageName: String, val id: String, val profile: Profile)

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -12,44 +13,90 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
 import sh.hnet.launcher.LauncherApplication
 import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.apps.ShortcutEntry
+import sh.hnet.launcher.icons.IconCache
 
 /** The icon shape for every icon (SPEC §4.2); a setting from stage 2, Circle until then. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 val iconShapePolygon: RoundedPolygon get() = MaterialShapes.Circle
 
+@Composable
+private fun iconCache(): IconCache = (LocalContext.current.applicationContext as LauncherApplication).icons
+
 /**
  * An app's icon in the launcher's shape, over its shadow (SPEC §4.2). Until the icon is loaded, the shape stands
  * in `surfaceContainerHigh`, so nothing jumps when it arrives.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier) {
-    val icons = (LocalContext.current.applicationContext as LauncherApplication).icons
+    val icons = iconCache()
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
-    val polygon = iconShapePolygon
-    val shape = polygon.toShape()
-    val shadow = remember(polygon, sizePx) { icons.shadow(polygon, sizePx) }
     val bitmap by produceState(icons.peek(entry, sizePx), entry.key, entry.stamp, sizePx) {
         value = icons.load(entry, sizePx)
     }
+    ShapedIcon(bitmap, size, sizePx, modifier)
+}
+
+/**
+ * A shortcut's icon in the launcher's shape, with its app's icon as a badge at the bottom end, ringed in [ringColor]
+ * (the row's color) (SPEC §9.4). A shortcut without an icon of its own shows its app's icon, without the badge.
+ */
+@Composable
+fun ShortcutIcon(entry: ShortcutEntry, app: AppEntry?, size: Dp, ringColor: Color, modifier: Modifier = Modifier) {
+    val icons = iconCache()
+    val sizePx = with(LocalDensity.current) { size.roundToPx() }
+    // Loaded or not, and the shortcut's own icon (null when it has none)
+    val own by produceState(icons.peek(entry, sizePx).let { (it != null) to it }, entry.key, entry.info.lastChangedTimestamp, sizePx) {
+        value = true to icons.load(entry, sizePx)
+    }
+    val (loaded, bitmap) = own
+    Box(modifier.size(size)) {
+        if (loaded && bitmap == null && app != null) {
+            AppIcon(app, size)
+        } else {
+            ShapedIcon(bitmap, size, sizePx)
+            if (app != null) {
+                Box(
+                    Modifier.align(Alignment.BottomEnd).size(BADGE + 4.dp).clip(CircleShape).background(ringColor),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AppIcon(app, BADGE)
+                }
+            }
+        }
+    }
+}
+
+private val BADGE = 18.dp
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Modifier = Modifier) {
+    val icons = iconCache()
+    val polygon = iconShapePolygon
+    val shape = polygon.toShape()
+    val shadow = remember(polygon, sizePx) { icons.shadow(polygon, sizePx) }
     Box(
         modifier
             .size(size)
             .drawBehind { drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) },
     ) {
-        val image = bitmap
-        if (image != null) {
-            Image(image, contentDescription = null, modifier = Modifier.matchParentSize().clip(shape))
+        if (bitmap != null) {
+            Image(bitmap, contentDescription = null, modifier = Modifier.matchParentSize().clip(shape))
         } else {
             Box(Modifier.matchParentSize().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh))
         }

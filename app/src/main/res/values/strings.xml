@@ -19,6 +19,20 @@
 
     <!-- App drawer -->
     <string name="label_recent">Recently opened</string>
+    <string name="hint_search_apps">Search apps</string>
+    <string name="content_description_clear">Clear</string>
+
+    <!-- Search -->
+    <string name="title_section_internet">Internet</string>
+    <string name="title_section_apps">Apps</string>
+    <string name="title_section_shortcuts">Shortcuts</string>
+    <string name="label_web_search">Search “%1$s”</string>
+    <string name="label_web_open">Open %1$s</string>
+    <!-- The search engine and, in parentheses, the browser that opens its results: "DuckDuckGo (Vanadium)" -->
+    <string name="label_engine_in_browser" translatable="false">%1$s (%2$s)</string>
+    <string name="msg_no_results">No apps or shortcuts for “%1$s”.</string>
+    <string name="error_shortcut_not_opened">Couldn’t open the shortcut.</string>
+    <string name="error_browser_not_opened">Couldn’t open the browser.</string>
 
     <!-- Settings -->
     <string name="title_settings">Settings</string>

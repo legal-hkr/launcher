@@ -4,11 +4,25 @@
 
     <!-- No permissions yet. Each comes with the stage that needs it and is listed in CLAUDE.md; never INTERNET. -->
 
-    <!-- Package visibility without QUERY_ALL_PACKAGES (LOGIKA §2): every app with a launcher icon. -->
+    <!-- Package visibility without QUERY_ALL_PACKAGES (LOGIKA §2): every app with a launcher icon, and the browsers –
+         the default one takes what is typed in the search field (SPEC §9.6). -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="http" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.WEB_SEARCH" />
         </intent>
     </queries>
 
@@ -36,6 +50,7 @@
             android:stateNotNeeded="true"
             android:taskAffinity=""
             android:theme="@style/Theme.Launcher.Home"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
             tools:ignore="DiscouragedApi,LockedOrientationActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

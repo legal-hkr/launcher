@@ -1,5 +1,6 @@
 package sh.hnet.launcher.ui.drawer
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -17,29 +18,43 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -49,6 +64,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,38 +73,108 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.apps.Browser
 import sh.hnet.launcher.apps.DrawerOrder
+import sh.hnet.launcher.apps.ShortcutEntry
+import sh.hnet.launcher.search.SearchEngine
+import sh.hnet.launcher.search.SearchMatch
 import sh.hnet.launcher.ui.components.AppIcon
+import sh.hnet.launcher.ui.components.EmptyState
 
 /** The drawer's grid cell height (SPEC §6.3: icon, 6 dp, label). */
 private val CELL_HEIGHT = 92.dp
 private val SIDE_MARGIN = 12.dp
 
+/** Shortcuts shown for a query: more would hide under the keyboard. */
+private const val MAX_SHORTCUTS = 6
+
+/** The pause after a keystroke before the results are looked for again (SPEC §9.5). */
+private const val SEARCH_DEBOUNCE_MS = 50L
+
 /** The home screen's column count until the grid becomes a setting (stage 2): 4 up to 411 dp, 5 from 412 dp (SPEC §4.1). */
 fun defaultColumns(width: Dp): Int = if (width >= 412.dp) 5 else 4
 
 /**
- * The drawer sheet's content (SPEC §6.2–6.4): the handle, "Recently opened" and every app of the profile A–Ż with
- * the fast scroller. The sheet follows [drawer]; a drag on the handle, or down from the list's top, moves it.
- * [onOpen] launches an app from its icon's bounds in the window.
+ * The sheet's content (SPEC §6.2–6.4, §9.2–9.4): the handle and the search field, then
+ * - as the drawer: "Recently opened" and every app of the profile A–Ż with the fast scroller, or, once something is
+ *   typed, the apps and shortcuts it finds (hint "Search apps", Enter opens the first app);
+ * - as the search sheet: nothing until something is typed, then the Internet rows, the apps and the shortcuts (hint
+ *   "Search", Enter performs the first Internet row).
+ * The sheet follows [drawer]; a drag on the handle, or down from the list's top, moves it.
  */
 @Composable
 fun AppDrawer(
     drawer: DrawerState,
+    query: TextFieldState,
     apps: List<AppEntry>,
     recent: List<AppEntry>,
+    browser: Browser?,
+    engine: SearchEngine,
+    shortcutsChanged: Int,
+    loadShortcuts: suspend () -> List<ShortcutEntry>,
     flingPx: Float,
-    onOpen: (AppEntry, Rect) -> Unit,
+    onOpen: (AppEntry, Rect, fromSearch: Boolean) -> Unit,
+    onOpenShortcut: (ShortcutEntry, Rect) -> Unit,
+    onWeb: (WebRow) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val order = remember(locale) { DrawerOrder(locale) }
     val sorted = remember(apps, order) { order.sorted(apps, label = { it.label }, tieBreak = { it.key.component }) }
     val sections = remember(sorted, order) { sorted.map { order.section(it.label) } }
+    val byKey = remember(apps) { apps.associateBy { it.key } }
     val gridState = rememberLazyGridState()
     var highlightedLetter by remember { mutableStateOf<String?>(null) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focus = remember { FocusRequester() }
+
+    val text = query.text.toString()
+    val searching = text.isNotBlank()
+    val mode = drawer.mode
+    val web = remember(text, browser, engine, mode) { if (mode == SheetMode.SEARCH) internetRows(text, browser, engine) else emptyList() }
+    var found by remember { mutableStateOf<SearchFound?>(null) }
+    val loadShortcutsNow by rememberUpdatedState(loadShortcuts)
+    LaunchedEffect(text, sorted, shortcutsChanged) {
+        if (text.isBlank()) {
+            found = null
+            return@LaunchedEffect
+        }
+        delay(SEARCH_DEBOUNCE_MS)
+        val shortcuts = loadShortcutsNow()
+        found = withContext(Dispatchers.Default) {
+            val shortcutsSorted = order.sorted(shortcuts, label = { it.shortLabel }, tieBreak = { it.key.toString() })
+            SearchFound(
+                query = text,
+                apps = SearchMatch.rank(sorted, text) { listOf(it.searchLabel) },
+                shortcuts = SearchMatch.rank(shortcutsSorted, text) { it.searchLabels }.take(MAX_SHORTCUTS),
+            )
+        }
+    }
+
+    // The search sheet opens with the keyboard (SPEC §9.2)
+    LaunchedEffect(drawer.focusRequests) {
+        if (drawer.focusRequests > 0 && drawer.mode == SheetMode.SEARCH) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
+
+    // Enter: the first Internet row in the search sheet, otherwise the first app
+    val enter: () -> Unit = {
+        val first = web.firstOrNull()
+        if (first != null) {
+            onWeb(first)
+        } else {
+            // Results of an earlier query (the debounce, the first load of the shortcuts) never decide: the apps are ranked now
+            val apps = found?.takeIf { it.query == text }?.apps ?: SearchMatch.rank(sorted, text) { listOf(it.searchLabel) }
+            apps.firstOrNull()?.let { onOpen(it, Rect.Zero, true) }
+        }
+    }
 
     val dragState = rememberDraggableState { drawer.dragBy(it) }
     // Down from the list's top moves the sheet; a fling closes it only when the sheet already moved
@@ -118,82 +205,217 @@ fun AppDrawer(
             }
         }
     }
+    // Over the results the keyboard is in the way once the list is moved; otherwise the sheet's own behavior
+    val resultsScroll = remember(sheetScroll, keyboard) {
+        object : NestedScrollConnection {
+            // Once per gesture, not on every step of it
+            private var hidden = false
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!hidden && source == NestedScrollSource.UserInput && available.y != 0f) {
+                    hidden = true
+                    keyboard?.hide()
+                }
+                return sheetScroll.onPreScroll(available, source)
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset =
+                sheetScroll.onPostScroll(consumed, available, source)
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                hidden = false
+                return sheetScroll.onPreFling(available)
+            }
+        }
+    }
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val columns = defaultColumns(maxWidth)
         val cellWidth = (maxWidth - SIDE_MARGIN * 2) / columns
         val iconSize = min(56.dp, cellWidth - 12.dp)
-        val firstApp = if (recent.isEmpty()) 0 else 2
-        val letters = remember(sections, firstApp) {
-            sections.mapIndexedNotNull { i, letter -> if (i == 0 || sections[i - 1] != letter) LetterStart(letter, firstApp + i) else null }
-        }
-        val highlightedKey = highlightedLetter?.let { letter -> sorted.getOrNull(sections.indexOf(letter))?.key }
+        val bottom = WindowInsets.ime.union(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
+        val listPadding = PaddingValues(start = SIDE_MARGIN, end = SIDE_MARGIN, bottom = bottom + 16.dp)
 
         Column(Modifier.fillMaxSize()) {
             // The handle: dragging it moves the sheet
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(28.dp)
+                    .height(24.dp)
                     .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) }),
                 contentAlignment = Alignment.TopCenter,
             ) {
                 Box(Modifier.padding(top = 10.dp).size(32.dp, 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant))
             }
+            SearchField(
+                query = query,
+                hint = stringResource(if (mode == SheetMode.SEARCH) R.string.hint_search else R.string.hint_search_apps),
+                onSearch = enter,
+                modifier = Modifier.padding(horizontal = 16.dp).focusRequester(focus),
+            )
+            Spacer(Modifier.height(8.dp))
             Box(Modifier.weight(1f)) {
-                val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(columns),
-                    state = gridState,
-                    contentPadding = PaddingValues(start = SIDE_MARGIN, end = SIDE_MARGIN, bottom = bottom + 16.dp),
-                    modifier = Modifier.fillMaxSize().nestedScroll(sheetScroll),
-                ) {
-                    if (recent.isNotEmpty()) {
-                        item(key = "recent_header", span = { GridItemSpan(maxLineSpan) }) {
-                            Text(
-                                stringResource(R.string.label_recent),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 28.dp - SIDE_MARGIN, top = 8.dp, bottom = 4.dp),
-                            )
-                        }
-                        // One row, exactly the grid's cells, so the list below starts on a row of its own
-                        item(key = "recent_row", span = { GridItemSpan(maxLineSpan) }) {
-                            Row {
-                                recent.forEach { entry ->
-                                    // Keyed: after the row reorders, a cell never shows the previous app's icon
-                                    key(entry.key) {
-                                        AppCell(entry, iconSize, highlighted = false, onOpen = onOpen, modifier = Modifier.width(cellWidth))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    items(sorted, key = { "app:" + it.key.component + ":" + it.key.profile }) { entry ->
-                        AppCell(entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpen)
-                    }
+                val results = found
+                when {
+                    // Only for this very query: an older query's emptiness doesn't flash while the new results come
+                    searching && results != null && results.query == text && web.isEmpty() && results.isEmpty -> EmptyState(
+                        R.drawable.ic_launcher_monochrome,
+                        stringResource(R.string.msg_no_results, text.trim()),
+                        Modifier.padding(bottom = bottom),
+                        iconSize = 108.dp,
+                    )
+                    searching -> SearchResultsGrid(
+                        web = web,
+                        browser = browser,
+                        engine = engine,
+                        found = results ?: SearchFound(text, emptyList(), emptyList()),
+                        apps = { byKey[it] },
+                        columns = columns,
+                        iconSize = iconSize,
+                        // The app Enter opens: in the drawer, and in the search sheet when there is no Internet row
+                        highlightFirstApp = mode == SheetMode.DRAWER || web.isEmpty(),
+                        contentPadding = listPadding,
+                        scroll = resultsScroll,
+                        onWeb = onWeb,
+                        onOpen = { entry, bounds -> onOpen(entry, bounds, true) },
+                        onOpenShortcut = onOpenShortcut,
+                    )
+                    // The search sheet stays empty until something is typed (SPEC §9.2)
+                    mode == SheetMode.SEARCH -> Unit
+                    else -> AllApps(
+                        sorted = sorted,
+                        sections = sections,
+                        recent = recent,
+                        columns = columns,
+                        cellWidth = cellWidth,
+                        iconSize = iconSize,
+                        highlightedLetter = highlightedLetter,
+                        onLetter = { highlightedLetter = it },
+                        state = gridState,
+                        contentPadding = listPadding,
+                        scroll = sheetScroll,
+                        onOpen = { entry, bounds -> onOpen(entry, bounds, false) },
+                    )
                 }
-                LetterScroller(
-                    state = gridState,
-                    letters = letters,
-                    itemCount = firstApp + sorted.size,
-                    onLetter = { highlightedLetter = it },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(bottom = bottom),
-                )
             }
         }
     }
 }
 
-/** One app in the drawer: icon, 6 dp, its label in one line (SPEC §6.3); [highlighted] grows the icon to 115 % (fast scroller). */
+/** The sheet's field (SPEC §9.3): M3's search input on `surfaceContainerHigh`, full radius; Clear once something is typed. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppCell(entry: AppEntry, iconSize: Dp, highlighted: Boolean, onOpen: (AppEntry, Rect) -> Unit, modifier: Modifier = Modifier) {
+private fun SearchField(query: TextFieldState, hint: String, onSearch: () -> Unit, modifier: Modifier = Modifier) {
+    // The field alone, without M3's expanding search bar: the sheet itself is the expanded view
+    val barState = rememberSearchBarState()
+    Surface(
+        shape = SearchBarDefaults.inputFieldShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        SearchBarDefaults.InputField(
+            textFieldState = query,
+            searchBarState = barState,
+            onSearch = { onSearch() },
+            placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+            trailingIcon = if (query.text.isNotEmpty()) {
+                {
+                    IconButton(onClick = { query.clearText() }) {
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.content_description_clear))
+                    }
+                }
+            } else {
+                null
+            },
+        )
+    }
+}
+
+/** Every app A–Ż with "Recently opened" above and the fast scroller (SPEC §6.3–6.4). */
+@Composable
+private fun AllApps(
+    sorted: List<AppEntry>,
+    sections: List<String>,
+    recent: List<AppEntry>,
+    columns: Int,
+    cellWidth: Dp,
+    iconSize: Dp,
+    highlightedLetter: String?,
+    onLetter: (String?) -> Unit,
+    state: LazyGridState,
+    contentPadding: PaddingValues,
+    scroll: NestedScrollConnection,
+    onOpen: (AppEntry, Rect) -> Unit,
+) {
+    val firstApp = if (recent.isEmpty()) 0 else 2
+    val letters = remember(sections, firstApp) {
+        sections.mapIndexedNotNull { i, letter -> if (i == 0 || sections[i - 1] != letter) LetterStart(letter, firstApp + i) else null }
+    }
+    val highlightedKey = highlightedLetter?.let { letter -> sorted.getOrNull(sections.indexOf(letter))?.key }
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            state = state,
+            contentPadding = contentPadding,
+            modifier = Modifier.fillMaxSize().nestedScroll(scroll),
+        ) {
+            if (recent.isNotEmpty()) {
+                item(key = "recent_header", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        stringResource(R.string.label_recent),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 28.dp - SIDE_MARGIN, top = 8.dp, bottom = 4.dp),
+                    )
+                }
+                // One row, exactly the grid's cells, so the list below starts on a row of its own
+                item(key = "recent_row", span = { GridItemSpan(maxLineSpan) }) {
+                    Row {
+                        recent.forEach { entry ->
+                            // Keyed: after the row reorders, a cell never shows the previous app's icon
+                            key(entry.key) {
+                                AppCell(entry, iconSize, highlighted = false, onOpen = onOpen, modifier = Modifier.width(cellWidth))
+                            }
+                        }
+                    }
+                }
+            }
+            items(sorted, key = { "app:" + it.key.component + ":" + it.key.profile }) { entry ->
+                AppCell(entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpen)
+            }
+        }
+        LetterScroller(
+            state = state,
+            letters = letters,
+            itemCount = firstApp + sorted.size,
+            onLetter = onLetter,
+            modifier = Modifier.align(Alignment.TopEnd).padding(bottom = contentPadding.calculateBottomPadding()),
+        )
+    }
+}
+
+/**
+ * One app in the drawer or the results: icon, 6 dp, its label in one line (SPEC §6.3). [highlighted] grows the icon
+ * to 115 % (fast scroller); [selected] marks the result Enter opens (`surfaceContainerHighest`, 20 dp corners).
+ */
+@Composable
+internal fun AppCell(
+    entry: AppEntry,
+    iconSize: Dp,
+    highlighted: Boolean,
+    onOpen: (AppEntry, Rect) -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+) {
     var iconBounds by remember { mutableStateOf(Rect.Zero) }
     val scale by animateFloatAsState(if (highlighted) 1.15f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "letter")
+    val shape = RoundedCornerShape(20.dp)
     Column(
         modifier
             .height(CELL_HEIGHT)
-            .clip(RoundedCornerShape(20.dp))
+            .clip(shape)
+            .then(if (selected) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, shape) else Modifier)
             .clickable { onOpen(entry, iconBounds) },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,

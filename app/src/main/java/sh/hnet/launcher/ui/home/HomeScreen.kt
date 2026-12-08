@@ -47,6 +47,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.delay
+import sh.hnet.launcher.apps.ShortcutEntry
+import sh.hnet.launcher.search.SearchEngine
+import sh.hnet.launcher.search.WebQuery
+import sh.hnet.launcher.ui.drawer.SheetMode
+import sh.hnet.launcher.ui.drawer.WebRow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
@@ -84,9 +98,15 @@ private val BLUR_RADIUS = 24.dp
 /** A release faster than this opens or closes the drawer whatever its position. */
 private val FLING_VELOCITY = 400.dp
 
+/** How long a launch from search may take to hide the launcher before the sheet closes anyway. */
+private const val LAUNCH_SETTLE_MS = 1000L
+
+/** A pull down on the home screen this long opens search (SPEC §4.8). */
+private val PULL_FOR_SEARCH = 64.dp
+
 /**
- * The home screen (stage 1a): the wallpaper, the search field at the bottom (SPEC §9.1) and the drawer sheet over
- * them (SPEC §6). The pages, the dock and the empty-space menu come with stage 2; until then the placeholder keeps
+ * The home screen (stage 1): the wallpaper, the search field at the bottom (SPEC §9.1) and the sheet over them: the
+ * drawer (SPEC §6) after a swipe up, the search sheet (SPEC §9.2) after a tap on the field or a swipe down. The pages, the dock and the empty-space menu come with stage 2; until then the placeholder keeps
  * the way to the settings. Text on the wallpaper is white with a shadow – the owner's exception to theme roles.
  *
  * [blurSupported] is the device's cross-window blur (off on weak GPUs, in battery saver and on low-RAM devices): with
@@ -109,7 +129,20 @@ fun HomeScreen(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
-    val drawer = remember { DrawerState(scope, spec) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val hideKeyboard by rememberUpdatedState {
+        keyboard?.hide()
+        focusManager.clearFocus()
+    }
+    val query = rememberTextFieldState()
+    val drawer = remember { DrawerState(scope, spec, onClosing = { hideKeyboard() }, onReset = { query.clearText() }) }
+    val browser by app.apps.browser.collectAsStateWithLifecycle()
+    val engine by app.preferences.searchEngine.collectAsStateWithLifecycle(SearchEngine.DUCKDUCKGO)
+    val shortcutsChanged by app.apps.shortcutsChanged.collectAsStateWithLifecycle()
+    val pullForSearchPx = with(density) { PULL_FOR_SEARCH.toPx() }
+    // After a launch from search, the sheet closes and the field empties once the launcher is out of sight
+    var resetWhenHidden by remember { mutableStateOf(false) }
     val flingPx = with(density) { FLING_VELOCITY.toPx() }
     val blurPx = with(density) { BLUR_RADIUS.toPx() }
     var backProgress by remember { mutableFloatStateOf(0f) }
@@ -129,7 +162,34 @@ fun HomeScreen(
     }
     // After a committed Back the sheet leaves as the gesture left it (lower, smaller); the gesture's offset resets once it is closed
     LaunchedEffect(Unit) {
-        snapshotFlow { drawer.isOpen }.collect { open -> if (!open) backProgress = 0f }
+        snapshotFlow { drawer.isOpen }.collect { open ->
+            if (!open) {
+                backProgress = 0f
+                resetWhenHidden = false
+                // Nothing typed is kept (SPEC §9.6)
+                query.clearText()
+                drawer.mode = SheetMode.DRAWER
+                app.apps.forgetShortcuts()
+            }
+        }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (resetWhenHidden) {
+            resetWhenHidden = false
+            drawer.snapClosed()
+        }
+    }
+    // A launch that never hid the launcher (a shortcut that only toggles something, a translucent activity, the
+    // other half of a split screen): the sheet still closes, with motion, once it is clear nothing covers it
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(resetWhenHidden) {
+        if (resetWhenHidden) {
+            delay(LAUNCH_SETTLE_MS)
+            if (resetWhenHidden && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                resetWhenHidden = false
+                drawer.close()
+            }
+        }
     }
     val backCommit = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     PredictiveBackHandler(enabled = drawer.isOpen) { events ->
@@ -143,19 +203,60 @@ fun HomeScreen(
     }
 
     val couldNotOpen = stringResource(R.string.error_app_not_opened)
+    val couldNotOpenShortcut = stringResource(R.string.error_shortcut_not_opened)
+    val couldNotOpenBrowser = stringResource(R.string.error_browser_not_opened)
     val show = stringResource(R.string.button_show)
-    val openApp: (AppEntry, androidx.compose.ui.geometry.Rect) -> Unit = { entry, bounds ->
+    val context = LocalContext.current
+    val failed: (String, Exception) -> Unit = { message, e -> scope.reportFailure(snackbars, message, e.toString(), show) { errorShown = it } }
+    val openApp: (AppEntry, Rect, Boolean) -> Unit = { entry, bounds, fromSearch ->
         try {
-            app.apps.launch(entry, view, bounds.roundToIntRect().toAndroidRect())
+            app.apps.launch(entry, view, bounds.toWindowRect())
             app.recents.record(entry.key) { appList.find(it) != null }
+            if (fromSearch) resetWhenHidden = true
         } catch (e: ActivityNotFoundException) {
-            scope.reportFailure(snackbars, couldNotOpen, e.toString(), show) { errorShown = it }
+            failed(couldNotOpen, e)
         } catch (e: SecurityException) {
-            scope.reportFailure(snackbars, couldNotOpen, e.toString(), show) { errorShown = it }
+            failed(couldNotOpen, e)
+        }
+    }
+    val openShortcut: (ShortcutEntry, Rect) -> Unit = { entry, bounds ->
+        try {
+            app.apps.launch(entry, view, bounds.toWindowRect())
+            resetWhenHidden = true
+        } catch (e: ActivityNotFoundException) {
+            failed(couldNotOpenShortcut, e)
+        } catch (e: IllegalStateException) {
+            // The shortcut was disabled or its profile locked meanwhile
+            failed(couldNotOpenShortcut, e)
+        } catch (e: SecurityException) {
+            failed(couldNotOpenShortcut, e)
+        }
+    }
+    val openWeb: (WebRow) -> Unit = { row ->
+        browser?.let { current ->
+            try {
+                val intent = when (row) {
+                    is WebRow.Open -> app.apps.webOpenIntent(current, WebQuery.url(row.text))
+                    is WebRow.Search -> when (engine) {
+                        // One step: the results' address, opened like any page
+                        SearchEngine.DUCKDUCKGO -> app.apps.webOpenIntent(current, WebQuery.duckDuckGoUrl(row.text))
+                        SearchEngine.BROWSER -> app.apps.webSearchIntent(current, row.text)
+                    }
+                }
+                context.startActivity(intent)
+                resetWhenHidden = true
+            } catch (e: ActivityNotFoundException) {
+                failed(couldNotOpenBrowser, e)
+            }
         }
     }
 
     val dragState = rememberDraggableState { drawer.dragBy(it) }
+    // On the home screen a pull down (with the sheet closed) is counted toward search instead of moving the sheet
+    var pulled by remember { mutableFloatStateOf(0f) }
+    val homeDragState = rememberDraggableState { delta ->
+        if (!drawer.isOpen && (delta > 0f || pulled > 0f)) pulled = (pulled + delta).coerceAtLeast(0f) else drawer.dragBy(delta)
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 4.dp
         val travelPx = with(density) { (maxHeight - top).toPx() }
@@ -166,7 +267,19 @@ fun HomeScreen(
             Modifier
                 .fillMaxSize()
                 // Before the layer: the finger's movement in screen px, not in the shrinking layer's
-                .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) })
+                .draggable(
+                    homeDragState,
+                    Orientation.Vertical,
+                    onDragStarted = {
+                        pulled = 0f
+                        drawer.startDrag()
+                    },
+                    onDragStopped = { velocity ->
+                        val pulledDown = !drawer.isOpen && (pulled >= pullForSearchPx || (pulled > 0f && velocity > flingPx))
+                        pulled = 0f
+                        if (pulledDown) drawer.openSearch() else drawer.settle(velocity, flingPx)
+                    },
+                )
                 .graphicsLayer {
                     val progress = drawer.progress
                     alpha = 1f - progress
@@ -196,7 +309,7 @@ fun HomeScreen(
                 }
             }
             SearchField(
-                onClick = { drawer.open() },
+                onClick = { drawer.openSearch() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 16.dp)
@@ -226,10 +339,17 @@ fun HomeScreen(
             ) {
                 AppDrawer(
                     drawer = drawer,
+                    query = query,
                     apps = appList.of(Profile.MAIN),
                     recent = recent,
+                    browser = browser,
+                    engine = engine,
+                    shortcutsChanged = shortcutsChanged,
+                    loadShortcuts = { app.apps.shortcuts(Profile.MAIN) },
                     flingPx = flingPx,
                     onOpen = openApp,
+                    onOpenShortcut = openShortcut,
+                    onWeb = openWeb,
                 )
             }
         }
@@ -246,8 +366,7 @@ private const val DRAWER_OPACITY = 0.8f
 
 /**
  * The search field at the bottom of the home screen (SPEC §9.1): `surfaceContainerHigh`, full radius, 56 dp. It is
- * also the drawer's handle – a drag on it moves the drawer like a swipe anywhere. A tap opens the drawer until
- * search arrives (stage 1b).
+ * also the drawer's handle – a drag on it moves the drawer like a swipe anywhere. A tap opens the search sheet.
  */
 @Composable
 private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -266,3 +385,6 @@ private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
         Text(stringResource(R.string.hint_search), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** A bounds in the window as the system takes it; none for an empty one (Enter in search has no icon to grow from). */
+private fun Rect.toWindowRect(): android.graphics.Rect? = if (isEmpty) null else roundToIntRect().toAndroidRect()

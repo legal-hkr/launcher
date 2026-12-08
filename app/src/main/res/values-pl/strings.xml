@@ -19,6 +19,18 @@
 
     <!-- App drawer -->
     <string name="label_recent">Ostatnio otwierane</string>
+    <string name="hint_search_apps">Szukaj aplikacji</string>
+    <string name="content_description_clear">Wyczyść</string>
+
+    <!-- Search -->
+    <string name="title_section_internet">Internet</string>
+    <string name="title_section_apps">Aplikacje</string>
+    <string name="title_section_shortcuts">Skróty</string>
+    <string name="label_web_search">Szukaj „%1$s”</string>
+    <string name="label_web_open">Otwórz %1$s</string>
+    <string name="msg_no_results">Nie znaleziono aplikacji ani skrótów: „%1$s”.</string>
+    <string name="error_shortcut_not_opened">Nie udało się otworzyć skrótu.</string>
+    <string name="error_browser_not_opened">Nie udało się otworzyć przeglądarki.</string>
 
     <!-- Settings -->
     <string name="title_settings">Ustawienia</string>

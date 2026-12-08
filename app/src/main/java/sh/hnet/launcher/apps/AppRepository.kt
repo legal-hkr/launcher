@@ -7,6 +7,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import androidx.core.net.toUri
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +23,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import sh.hnet.launcher.search.SearchMatch
 
 /** One launcher activity as the drawer shows it. [stamp] changes whenever its package is loaded again, so icons cached for an older version are not used. */
 class AppEntry(
@@ -28,7 +33,25 @@ class AppEntry(
     val user: UserHandle,
     val info: LauncherActivityInfo,
     val stamp: Long,
-)
+) {
+    /** [label] as search compares it, made once per load rather than per keystroke. */
+    val searchLabel: String = SearchMatch.normalize(label)
+}
+
+/** An app shortcut as search shows it (SPEC §9.4): its labels, and [app], the activity it belongs to (for the badge). */
+class ShortcutEntry(
+    val key: ShortcutKey,
+    val shortLabel: String,
+    val longLabel: String,
+    val app: AppKey?,
+    val info: ShortcutInfo,
+) {
+    /** Both labels as search compares them, made once per load. */
+    val searchLabels: List<String> = listOf(SearchMatch.normalize(shortLabel), SearchMatch.normalize(longLabel))
+}
+
+/** The default browser (SPEC §9.6): its [label] from the system, and whether it takes searches (`ACTION_WEB_SEARCH`). */
+data class Browser(val packageName: String, val label: String, val searches: Boolean)
 
 /** Every profile's apps; [loaded] is false until the first load is done (the drawer shows nothing rather than an empty list). */
 data class AppList(
@@ -53,6 +76,16 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     val apps: StateFlow<AppList> = _apps.asStateFlow()
     private var started = false
 
+    private val _browser = MutableStateFlow<Browser?>(null)
+    /** The default browser, null when there is none (the system would ask each time). Looked at again on resume and on package changes. */
+    val browser: StateFlow<Browser?> = _browser.asStateFlow()
+
+    /** The shortcuts of every app, loaded on the first search and kept until an app's shortcuts change (worker only). */
+    private var shortcutCache: List<ShortcutEntry>? = null
+    private val _shortcutsChanged = MutableStateFlow(0)
+    /** Grows when any app's shortcuts change: an open search asks again. */
+    val shortcutsChanged: StateFlow<Int> = _shortcutsChanged.asStateFlow()
+
     /** Starts loading and listening; once per process, called by the home screen. */
     fun start() {
         if (started) return
@@ -75,20 +108,104 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     }
 
     /**
-     * Opens [entry] from an icon at [bounds] (in [view]'s window): the app's window grows from the icon. Throws what
-     * the system throws (the app has just gone, or its activity is disabled); the caller reports it.
+     * Opens [entry] from an icon at [bounds] (in [view]'s window): the app's window grows from the icon; without bounds
+     * (Enter in search) the system's own opening. Throws what the system throws (the app has just gone, or its
+     * activity is disabled); the caller reports it.
      */
-    fun launch(entry: AppEntry, view: View, bounds: Rect) {
-        val options = ActivityOptions.makeScaleUpAnimation(view, bounds.left, bounds.top, bounds.width(), bounds.height()).toBundle()
-        launcherApps.startMainActivity(entry.info.componentName, entry.user, bounds, options)
+    fun launch(entry: AppEntry, view: View, bounds: Rect?) {
+        launcherApps.startMainActivity(entry.info.componentName, entry.user, bounds, scaleUp(view, bounds))
+    }
+
+    private fun scaleUp(view: View, bounds: Rect?) = bounds?.takeIf { !it.isEmpty }?.let {
+        ActivityOptions.makeScaleUpAnimation(view, it.left, it.top, it.width(), it.height()).toBundle()
     }
 
     /**
      * Called when the home screen comes back: the profiles are looked at again, since what the launcher may see changes
      * with the home role (a profile's type is known only to the home app) and nothing announces that.
      */
-    fun checkProfiles() = scope.launch(worker) {
-        if (started && profiles() != _apps.value.users) reloadAll()
+    fun onHomeResumed() = scope.launch(worker) {
+        if (!started) return@launch
+        if (profiles() != _apps.value.users) reloadAll()
+        _browser.value = resolveBrowser()
+        // The home role may have come or gone meanwhile (shortcuts need it), and nothing announces that
+        shortcutCache = null
+    }
+
+    /** The sheet closed: the next search asks the system again (LOGIKA §8.3). */
+    fun forgetShortcuts() = scope.launch(worker) { shortcutCache = null }
+
+    /** The intent that searches [text] with the default browser's search engine, without a chooser, in the browser's own task. */
+    fun webSearchIntent(browser: Browser, text: String): Intent =
+        Intent(Intent.ACTION_WEB_SEARCH).setPackage(browser.packageName).putExtra(android.app.SearchManager.QUERY, text)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** The intent that opens the address [url] in the default browser, without a chooser, in the browser's own task. */
+    fun webOpenIntent(browser: Browser, url: String): Intent =
+        Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(browser.packageName)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Every app's shortcuts (dynamic and from the manifest) in [profile]; none without the home role, which they need. */
+    suspend fun shortcuts(profile: Profile): List<ShortcutEntry> = withContext(worker) {
+        // Without the home role there are none, but that is not kept: the role may come at any time
+        val all = shortcutCache ?: loadShortcuts()?.also { shortcutCache = it }.orEmpty()
+        all.filter { it.key.profile == profile }
+    }
+
+    /** Opens [entry] from its row at [bounds]; throws what the system throws (the app is gone, the shortcut disabled, the profile locked). */
+    fun launch(entry: ShortcutEntry, view: View, bounds: Rect?) {
+        launcherApps.startShortcut(entry.info, bounds, scaleUp(view, bounds))
+    }
+
+    /** Every app's shortcuts; null without the home role. */
+    private fun loadShortcuts(): List<ShortcutEntry>? {
+        val hostAllowed = try {
+            launcherApps.hasShortcutHostPermission()
+        } catch (_: IllegalStateException) {
+            false
+        }
+        if (!hostAllowed) return null
+        val query = LauncherApps.ShortcutQuery().setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
+        val list = _apps.value
+        return list.users.filterKeys { it != Profile.PRIVATE }.flatMap { (profile, user) ->
+            val found = try {
+                launcherApps.getShortcuts(query, user).orEmpty()
+            } catch (_: IllegalStateException) {
+                // The profile is locked
+                emptyList()
+            } catch (_: SecurityException) {
+                emptyList()
+            }
+            found.filter { it.isEnabled }.map { info ->
+                // A shortcut belongs to its activity when that is in the list, otherwise to its app's first launcher activity
+                val activities = list.of(profile)
+                val app = info.activity?.let { AppKey(it.flattenToString(), profile) }?.takeIf { key -> activities.any { it.key == key } }
+                    ?: activities.firstOrNull { it.key.packageName == info.`package` }?.key
+                ShortcutEntry(
+                    key = ShortcutKey(info.`package`, info.id, profile),
+                    shortLabel = info.shortLabel?.toString().orEmpty().trim(),
+                    longLabel = info.longLabel?.toString().orEmpty().trim(),
+                    app = app,
+                    info = info,
+                )
+            }
+        }
+    }
+
+    private fun resolveBrowser(): Browser? {
+        val pm = context.packageManager
+        val view = Intent(Intent.ACTION_VIEW, "http://".toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+        val flags = PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+        val activity = pm.resolveActivity(view, flags)?.activityInfo ?: return null
+        // No default: the system's chooser answers instead
+        if (activity.packageName == "android" || activity.name.endsWith("ResolverActivity")) return null
+        val searches = pm.queryIntentActivities(Intent(Intent.ACTION_WEB_SEARCH).setPackage(activity.packageName), flags).isNotEmpty()
+        return Browser(activity.packageName, activity.applicationInfo.loadLabel(pm).toString(), searches)
+    }
+
+    private fun shortcutsChanged() = scope.launch(worker) {
+        shortcutCache = null
+        _shortcutsChanged.value++
     }
 
     private fun reloadAll() = scope.launch(worker) {
@@ -97,6 +214,9 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         val before = _apps.value.apps.values.flatten().associate { it.key to it.stamp }
         val apps = users.mapValues { (profile, user) -> load(null, user, profile, before) }
         _apps.value = AppList(loaded = true, users = users, apps = apps)
+        _browser.value = resolveBrowser()
+        shortcutCache = null
+        _shortcutsChanged.value++
     }
 
     private fun reloadPackage(packageName: String, user: UserHandle) = scope.launch(worker) {
@@ -105,6 +225,10 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         val others = current.of(profile).filter { it.key.packageName != packageName }
         val fresh = load(packageName, user, profile)
         _apps.value = current.copy(apps = current.apps + (profile to others + fresh))
+        // Installing or removing a browser can change the default; the package's shortcuts may have gone with it
+        _browser.value = resolveBrowser()
+        shortcutCache = null
+        _shortcutsChanged.value++
     }
 
     /** The profiles the launcher shows, by type: the main user, a work profile, Private Space (only with its permission, stage 5). */
@@ -161,6 +285,7 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
             packageNames.forEach { reloadPackage(it, user) }
         }
+        override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<ShortcutInfo>, user: UserHandle) { shortcutsChanged() }
     }
 
     private val profileReceiver = object : BroadcastReceiver() {
