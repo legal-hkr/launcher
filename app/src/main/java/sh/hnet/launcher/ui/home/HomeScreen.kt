@@ -47,6 +47,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import sh.hnet.launcher.ui.components.LocalSnackbarLift
+import androidx.compose.runtime.CompositionLocalProvider
+import sh.hnet.launcher.ui.drawer.AppActions
+import sh.hnet.launcher.ui.drawer.LocalAppActions
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -139,6 +144,8 @@ fun HomeScreen(
     val drawer = remember { DrawerState(scope, spec, onClosing = { hideKeyboard() }, onReset = { query.clearText() }) }
     val browser by app.apps.browser.collectAsStateWithLifecycle()
     val engine by app.preferences.searchEngine.collectAsStateWithLifecycle(SearchEngine.DUCKDUCKGO)
+    val recentEnabled by app.preferences.recentEnabled.collectAsStateWithLifecycle(true)
+    val keyboardAtOnce by app.preferences.keyboardAtOnce.collectAsStateWithLifecycle(false)
     val shortcutsChanged by app.apps.shortcutsChanged.collectAsStateWithLifecycle()
     val pullForSearchPx = with(density) { PULL_FOR_SEARCH.toPx() }
     // After a launch from search, the sheet closes and the field empties once the launcher is out of sight
@@ -148,6 +155,7 @@ fun HomeScreen(
     var backProgress by remember { mutableFloatStateOf(0f) }
     val snackbars = remember { SnackbarHostState() }
     var errorShown by remember { mutableStateOf<ErrorDetails?>(null) }
+    var snackbarHeight by remember { mutableStateOf(0.dp) }
     val dark = isSystemInDarkTheme()
     val blur by rememberUpdatedState(blurSupported)
 
@@ -211,7 +219,7 @@ fun HomeScreen(
     val openApp: (AppEntry, Rect, Boolean) -> Unit = { entry, bounds, fromSearch ->
         try {
             app.apps.launch(entry, view, bounds.toWindowRect())
-            app.recents.record(entry.key) { appList.find(it) != null }
+            if (recentEnabled) app.recents.record(entry.key) { appList.find(it) != null }
             if (fromSearch) resetWhenHidden = true
         } catch (e: ActivityNotFoundException) {
             failed(couldNotOpen, e)
@@ -248,6 +256,44 @@ fun HomeScreen(
             } catch (e: ActivityNotFoundException) {
                 failed(couldNotOpenBrowser, e)
             }
+        }
+    }
+
+    val couldNotShowInfo = stringResource(R.string.error_app_info_not_opened)
+    val couldNotUninstall = stringResource(R.string.error_uninstall_not_opened)
+    val couldNotPause = stringResource(R.string.error_work_not_changed)
+    val openShortcutNow by rememberUpdatedState(openShortcut)
+    val failedNow by rememberUpdatedState(failed)
+    val couldNotShowInfoNow by rememberUpdatedState(couldNotShowInfo)
+    val couldNotUninstallNow by rememberUpdatedState(couldNotUninstall)
+    val appActions = remember(view) {
+        AppActions(
+            openShortcut = { entry, bounds -> openShortcutNow(entry, bounds) },
+            appInfo = { entry, bounds ->
+                try {
+                    app.apps.showAppInfo(entry, view, bounds.toWindowRect())
+                } catch (e: ActivityNotFoundException) {
+                    failedNow(couldNotShowInfoNow, e)
+                } catch (e: SecurityException) {
+                    failedNow(couldNotShowInfoNow, e)
+                }
+            },
+            uninstall = { entry ->
+                try {
+                    context.startActivity(app.apps.uninstallIntent(entry))
+                } catch (e: ActivityNotFoundException) {
+                    failedNow(couldNotUninstallNow, e)
+                }
+            },
+            menuShortcuts = { app.apps.menuShortcuts(it) },
+        )
+    }
+    val pauseProfile: (Profile, Boolean) -> Unit = { profile, pause ->
+        try {
+            app.apps.setPaused(profile, pause)
+        } catch (e: SecurityException) {
+            // Not the home app (the system allows it to the default launcher only)
+            failed(couldNotPause, e)
         }
     }
 
@@ -319,7 +365,9 @@ fun HomeScreen(
         }
 
         if (drawer.isOpen) {
-            val recent = remember(recentKeys, appList) { recentKeys.mapNotNull { appList.find(it) }.filter { it.key.profile == Profile.MAIN } }
+            val recent = remember(recentKeys, appList, recentEnabled) {
+                if (recentEnabled) recentKeys.mapNotNull { appList.find(it) }.filter { it.key.profile != Profile.PRIVATE } else emptyList()
+            }
             val sheetColor = if (blur) MaterialTheme.colorScheme.surface.copy(alpha = DRAWER_OPACITY) else MaterialTheme.colorScheme.surfaceContainerLow
             Box(
                 Modifier
@@ -337,24 +385,31 @@ fun HomeScreen(
                     // The sheet takes every touch on it: nothing reaches the home screen under it
                     .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) }),
             ) {
-                AppDrawer(
-                    drawer = drawer,
-                    query = query,
-                    apps = appList.of(Profile.MAIN),
-                    recent = recent,
-                    browser = browser,
-                    engine = engine,
-                    shortcutsChanged = shortcutsChanged,
-                    loadShortcuts = { app.apps.shortcuts(Profile.MAIN) },
-                    flingPx = flingPx,
-                    onOpen = openApp,
-                    onOpenShortcut = openShortcut,
-                    onWeb = openWeb,
-                )
+                CompositionLocalProvider(LocalAppActions provides appActions, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp) {
+                    AppDrawer(
+                        drawer = drawer,
+                        query = query,
+                        // Private Space comes with stage 5, as a tile of its own
+                        apps = appList.apps - Profile.PRIVATE,
+                        paused = appList.paused,
+                        recent = recent,
+                        keyboardAtOnce = keyboardAtOnce,
+                        browser = browser,
+                        engine = engine,
+                        shortcutsChanged = shortcutsChanged,
+                        loadShortcuts = { app.apps.shortcuts(it) },
+                        flingPx = flingPx,
+                        onOpen = openApp,
+                        onOpenShortcut = openShortcut,
+                        onWeb = openWeb,
+                        onPause = pauseProfile,
+                    )
+                }
             }
         }
 
-        SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { data ->
+        // Measured, so the drawer's main action (Pause, Resume) rises above a showing snackbar (as the family's)
+        SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().onSizeChanged { snackbarHeight = with(density) { it.height.toDp() } }) { data ->
             Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
         }
     }

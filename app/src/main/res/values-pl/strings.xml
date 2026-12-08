@@ -32,6 +32,34 @@
     <string name="error_shortcut_not_opened">Nie udało się otworzyć skrótu.</string>
     <string name="error_browser_not_opened">Nie udało się otworzyć przeglądarki.</string>
 
+    <!-- App drawer -->
+    <string name="label_personal">Osobiste</string>
+    <string name="label_work">Służbowe</string>
+    <string name="button_pause_work">Wstrzymaj aplikacje służbowe</string>
+    <string name="button_resume_work">Wznów</string>
+    <string name="msg_work_paused">Aplikacje służbowe są wstrzymane i nie wysyłają powiadomień.</string>
+
+    <!-- App menu -->
+    <string name="menu_app_info">Informacje o aplikacji</string>
+    <string name="menu_uninstall">Odinstaluj</string>
+    <string name="error_app_info_not_opened">Nie udało się otworzyć informacji o aplikacji.</string>
+    <string name="error_uninstall_not_opened">Nie udało się otworzyć odinstalowywania.</string>
+    <string name="error_work_not_changed">Nie udało się wstrzymać ani wznowić aplikacji służbowych.</string>
+
+    <!-- Settings: home role, appearance, App drawer -->
+    <string name="title_not_home">Inna aplikacja jest ekranem głównym</string>
+    <string name="desc_not_home">Przycisk ekranu głównego otwiera inną aplikację. Przestrzeń prywatna i skróty aplikacji nie działają.</string>
+    <string name="button_set">Ustaw</string>
+    <string name="title_default_home">Domyślny ekran główny</string>
+    <string name="label_this_app">Ta aplikacja</string>
+    <string name="label_another_app">Inna aplikacja</string>
+    <string name="title_group_appearance">Wygląd</string>
+    <string name="title_app_drawer">Szuflada aplikacji</string>
+    <string name="title_recent">Ostatnio otwierane</string>
+    <string name="desc_recent">Rząd 4 aplikacji na górze. Wyłączenie usuwa historię.</string>
+    <string name="title_keyboard_drawer">Od razu pokazuj klawiaturę</string>
+    <string name="desc_keyboard_drawer">Po otwarciu szuflady przesunięciem</string>
+
     <!-- Settings -->
     <string name="title_settings">Ustawienia</string>
     <string name="title_settings_group_app">Aplikacja</string>

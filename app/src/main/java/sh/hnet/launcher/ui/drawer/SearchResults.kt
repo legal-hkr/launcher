@@ -34,6 +34,7 @@ import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
 import sh.hnet.launcher.apps.AppKey
 import sh.hnet.launcher.apps.Browser
+import sh.hnet.launcher.apps.Profile
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.search.SearchEngine
 import sh.hnet.launcher.search.WebQuery
@@ -61,8 +62,8 @@ fun internetRows(query: String, browser: Browser?, engine: SearchEngine): List<W
     return if (WebQuery.looksLikeAddress(text) { Patterns.WEB_URL.matcher(it).matches() }) listOf(WebRow.Open(text), search) else listOf(search)
 }
 
-/** What [query] found among the apps and the shortcuts. */
-class SearchFound(val query: String, val apps: List<AppEntry>, val shortcuts: List<ShortcutEntry>) {
+/** What [query] found among the apps and the shortcuts of [profiles]. */
+class SearchFound(val query: String, val profiles: Set<Profile>, val apps: List<AppEntry>, val shortcuts: List<ShortcutEntry>) {
     val isEmpty: Boolean get() = apps.isEmpty() && shortcuts.isEmpty()
 }
 

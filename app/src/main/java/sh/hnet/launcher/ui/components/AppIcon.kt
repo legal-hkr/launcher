@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
 import sh.hnet.launcher.LauncherApplication
 import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.apps.Profile
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.icons.IconCache
 
@@ -48,7 +49,12 @@ fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier) {
     val bitmap by produceState(icons.peek(entry, sizePx), entry.key, entry.stamp, sizePx) {
         value = icons.load(entry, sizePx)
     }
-    ShapedIcon(bitmap, size, sizePx, modifier)
+    val badge = remember(entry.user, sizePx) { if (entry.key.profile == Profile.MAIN) null else icons.profileBadge(entry.user, sizePx) }
+    Box(modifier.size(size)) {
+        ShapedIcon(bitmap, size, sizePx)
+        // The work profile's badge stands over the icon, outside its shape (the shape would cut it)
+        badge?.let { Image(it, contentDescription = null, modifier = Modifier.matchParentSize()) }
+    }
 }
 
 /**
@@ -56,7 +62,7 @@ fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier) {
  * (the row's color) (SPEC §9.4). A shortcut without an icon of its own shows its app's icon, without the badge.
  */
 @Composable
-fun ShortcutIcon(entry: ShortcutEntry, app: AppEntry?, size: Dp, ringColor: Color, modifier: Modifier = Modifier) {
+fun ShortcutIcon(entry: ShortcutEntry, app: AppEntry?, size: Dp, ringColor: Color, modifier: Modifier = Modifier, showBadge: Boolean = true) {
     val icons = iconCache()
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
     // Loaded or not, and the shortcut's own icon (null when it has none)
@@ -69,7 +75,7 @@ fun ShortcutIcon(entry: ShortcutEntry, app: AppEntry?, size: Dp, ringColor: Colo
             AppIcon(app, size)
         } else {
             ShapedIcon(bitmap, size, sizePx)
-            if (app != null) {
+            if (app != null && showBadge) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).size(BADGE + 4.dp).clip(CircleShape).background(ringColor),
                     contentAlignment = Alignment.Center,

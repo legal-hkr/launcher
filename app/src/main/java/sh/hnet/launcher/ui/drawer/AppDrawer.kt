@@ -2,7 +2,7 @@ package sh.hnet.launcher.ui.drawer
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -84,6 +86,20 @@ import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.search.SearchEngine
 import sh.hnet.launcher.search.SearchMatch
 import sh.hnet.launcher.ui.components.AppIcon
+import sh.hnet.launcher.ui.components.MAIN_ACTION_CLEARANCE
+import sh.hnet.launcher.ui.components.MainActionButton
+import sh.hnet.launcher.ui.components.mainActionPlace
+import sh.hnet.launcher.apps.Profile
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.flow.first
 import sh.hnet.launcher.ui.components.EmptyState
 
 /** The drawer's grid cell height (SPEC §6.3: icon, 6 dp, label). */
@@ -107,35 +123,53 @@ fun defaultColumns(width: Dp): Int = if (width >= 412.dp) 5 else 4
  *   "Search", Enter performs the first Internet row).
  * The sheet follows [drawer]; a drag on the handle, or down from the list's top, moves it.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppDrawer(
     drawer: DrawerState,
     query: TextFieldState,
-    apps: List<AppEntry>,
+    apps: Map<Profile, List<AppEntry>>,
+    paused: Set<Profile>,
     recent: List<AppEntry>,
+    keyboardAtOnce: Boolean,
     browser: Browser?,
     engine: SearchEngine,
     shortcutsChanged: Int,
-    loadShortcuts: suspend () -> List<ShortcutEntry>,
+    loadShortcuts: suspend (Set<Profile>) -> List<ShortcutEntry>,
     flingPx: Float,
     onOpen: (AppEntry, Rect, fromSearch: Boolean) -> Unit,
     onOpenShortcut: (ShortcutEntry, Rect) -> Unit,
     onWeb: (WebRow) -> Unit,
+    onPause: (Profile, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val order = remember(locale) { DrawerOrder(locale) }
-    val sorted = remember(apps, order) { order.sorted(apps, label = { it.label }, tieBreak = { it.key.component }) }
+    val mode = drawer.mode
+    // The drawer shows one profile at a time (Personal / Work, SPEC §6.3); each opening starts with Personal
+    var chosen by remember(drawer.openings) { mutableStateOf(Profile.MAIN) }
+    val hasWork = Profile.WORK in apps
+    val workPaused = Profile.WORK in paused
+    // Back to Personal when the work profile goes while Work is shown
+    val profile = if (hasWork) chosen else Profile.MAIN
+    // What is listed and searched: the chosen profile in the drawer; in the search sheet both; a paused work profile never
+    val searched = when {
+        mode == SheetMode.SEARCH -> setOfNotNull(Profile.MAIN, Profile.WORK.takeIf { hasWork && !workPaused })
+        profile == Profile.WORK && workPaused -> emptySet()
+        else -> setOf(profile)
+    }
+    val shown = remember(apps, searched) { searched.flatMap { apps[it].orEmpty() } }
+    val sorted = remember(shown, order) { order.sorted(shown, label = { it.label }, tieBreak = { it.key.component }) }
     val sections = remember(sorted, order) { sorted.map { order.section(it.label) } }
-    val byKey = remember(apps) { apps.associateBy { it.key } }
+    val byKey = remember(apps) { apps.values.flatten().associateBy { it.key } }
     val gridState = rememberLazyGridState()
+    val workGridState = rememberLazyGridState()
     var highlightedLetter by remember { mutableStateOf<String?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
 
     val text = query.text.toString()
     val searching = text.isNotBlank()
-    val mode = drawer.mode
     val web = remember(text, browser, engine, mode) { if (mode == SheetMode.SEARCH) internetRows(text, browser, engine) else emptyList() }
     var found by remember { mutableStateOf<SearchFound?>(null) }
     val loadShortcutsNow by rememberUpdatedState(loadShortcuts)
@@ -145,11 +179,12 @@ fun AppDrawer(
             return@LaunchedEffect
         }
         delay(SEARCH_DEBOUNCE_MS)
-        val shortcuts = loadShortcutsNow()
+        val shortcuts = loadShortcutsNow(searched)
         found = withContext(Dispatchers.Default) {
             val shortcutsSorted = order.sorted(shortcuts, label = { it.shortLabel }, tieBreak = { it.key.toString() })
             SearchFound(
                 query = text,
+                profiles = searched,
                 apps = SearchMatch.rank(sorted, text) { listOf(it.searchLabel) },
                 shortcuts = SearchMatch.rank(shortcutsSorted, text) { it.searchLabels }.take(MAX_SHORTCUTS),
             )
@@ -163,6 +198,14 @@ fun AppDrawer(
             keyboard?.show()
         }
     }
+    // The drawer opened by a swipe shows the keyboard too when so set (SPEC §9.3), once it is fully open
+    LaunchedEffect(drawer.openings) {
+        if (keyboardAtOnce && drawer.mode == SheetMode.DRAWER) {
+            snapshotFlow { drawer.progress >= 1f }.first { it }
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
 
     // Enter: the first Internet row in the search sheet, otherwise the first app
     val enter: () -> Unit = {
@@ -171,7 +214,7 @@ fun AppDrawer(
             onWeb(first)
         } else {
             // Results of an earlier query (the debounce, the first load of the shortcuts) never decide: the apps are ranked now
-            val apps = found?.takeIf { it.query == text }?.apps ?: SearchMatch.rank(sorted, text) { listOf(it.searchLabel) }
+            val apps = found?.takeIf { it.query == text && it.profiles == searched }?.apps ?: SearchMatch.rank(sorted, text) { listOf(it.searchLabel) }
             apps.firstOrNull()?.let { onOpen(it, Rect.Zero, true) }
         }
     }
@@ -235,6 +278,7 @@ fun AppDrawer(
         val iconSize = min(56.dp, cellWidth - 12.dp)
         val bottom = WindowInsets.ime.union(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
         val listPadding = PaddingValues(start = SIDE_MARGIN, end = SIDE_MARGIN, bottom = bottom + 16.dp)
+        val imeVisible = WindowInsets.isImeVisible
 
         Column(Modifier.fillMaxSize()) {
             // The handle: dragging it moves the sheet
@@ -253,12 +297,26 @@ fun AppDrawer(
                 onSearch = enter,
                 modifier = Modifier.padding(horizontal = 16.dp).focusRequester(focus),
             )
+            if (hasWork && mode == SheetMode.DRAWER) {
+                ProfileSwitch(profile, onChoose = { chosen = it }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+            }
             Spacer(Modifier.height(8.dp))
             Box(Modifier.weight(1f)) {
                 val results = found
+                val workList = mode == SheetMode.DRAWER && profile == Profile.WORK
                 when {
+                    // A paused work profile: the family's empty state and Resume (SPEC §6.5)
+                    workList && workPaused && !searching -> {
+                        EmptyState(R.drawable.ic_work_off, stringResource(R.string.msg_work_paused), Modifier.padding(bottom = bottom + MAIN_ACTION_CLEARANCE))
+                        if (!imeVisible) MainActionButton(
+                            R.drawable.ic_play_circle,
+                            stringResource(R.string.button_resume_work),
+                            onClick = { onPause(Profile.WORK, false) },
+                            modifier = Modifier.align(Alignment.BottomCenter).mainActionPlace(),
+                        )
+                    }
                     // Only for this very query: an older query's emptiness doesn't flash while the new results come
-                    searching && results != null && results.query == text && web.isEmpty() && results.isEmpty -> EmptyState(
+                    searching && results != null && results.query == text && results.profiles == searched && web.isEmpty() && results.isEmpty -> EmptyState(
                         R.drawable.ic_launcher_monochrome,
                         stringResource(R.string.msg_no_results, text.trim()),
                         Modifier.padding(bottom = bottom),
@@ -268,7 +326,8 @@ fun AppDrawer(
                         web = web,
                         browser = browser,
                         engine = engine,
-                        found = results ?: SearchFound(text, emptyList(), emptyList()),
+                        // Results of the other profile never show for this one (the switch while text is typed)
+                        found = results?.takeIf { it.profiles == searched } ?: SearchFound(text, searched, emptyList(), emptyList()),
                         apps = { byKey[it] },
                         columns = columns,
                         iconSize = iconSize,
@@ -282,21 +341,52 @@ fun AppDrawer(
                     )
                     // The search sheet stays empty until something is typed (SPEC §9.2)
                     mode == SheetMode.SEARCH -> Unit
-                    else -> AllApps(
-                        sorted = sorted,
-                        sections = sections,
-                        recent = recent,
-                        columns = columns,
-                        cellWidth = cellWidth,
-                        iconSize = iconSize,
-                        highlightedLetter = highlightedLetter,
-                        onLetter = { highlightedLetter = it },
-                        state = gridState,
-                        contentPadding = listPadding,
-                        scroll = sheetScroll,
-                        onOpen = { entry, bounds -> onOpen(entry, bounds, false) },
-                    )
+                    else -> {
+                        AllApps(
+                            sorted = sorted,
+                            sections = sections,
+                            recent = recent.filter { it.key.profile == profile },
+                            columns = columns,
+                            cellWidth = cellWidth,
+                            iconSize = iconSize,
+                            highlightedLetter = highlightedLetter,
+                            onLetter = { highlightedLetter = it },
+                            // The work list keeps room under its last row for Pause
+                            state = if (workList) workGridState else gridState,
+                            contentPadding = if (workList) PaddingValues(start = SIDE_MARGIN, end = SIDE_MARGIN, bottom = bottom + MAIN_ACTION_CLEARANCE) else listPadding,
+                            scroll = sheetScroll,
+                            onOpen = { entry, bounds -> onOpen(entry, bounds, false) },
+                        )
+                        // Not over the keyboard: the pill comes back when it goes
+                        if (workList && !imeVisible) {
+                            MainActionButton(
+                                R.drawable.ic_pause_circle,
+                                stringResource(R.string.button_pause_work),
+                                onClick = { onPause(Profile.WORK, true) },
+                                modifier = Modifier.align(Alignment.BottomCenter).mainActionPlace(),
+                            )
+                        }
+                    }
                 }
+            }
+        }
+    }
+}
+
+/** Personal / Work (SPEC §6.3): the family's connected toggle buttons, one level above the sheet. Only with a work profile. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ProfileSwitch(profile: Profile, onChoose: (Profile) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        listOf(Profile.MAIN to R.string.label_personal, Profile.WORK to R.string.label_work).forEachIndexed { index, (value, label) ->
+            ToggleButton(
+                checked = profile == value,
+                onCheckedChange = { if (it) onChoose(value) },
+                shapes = if (index == 0) ButtonGroupDefaults.connectedLeadingButtonShapes() else ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                colors = ToggleButtonDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+            ) {
+                Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -411,12 +501,21 @@ internal fun AppCell(
     var iconBounds by remember { mutableStateOf(Rect.Zero) }
     val scale by animateFloatAsState(if (highlighted) 1.15f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "letter")
     val shape = RoundedCornerShape(20.dp)
+    val actions = LocalAppActions.current
+    var menu by remember { mutableStateOf(false) }
+    var shortcuts by remember { mutableStateOf(emptyList<ShortcutEntry>()) }
+    // The shortcuts are asked for when the menu opens; it shows at once, they join it when they come. Kept while it
+    // closes, so its exit animation doesn't shrink it
+    if (menu) {
+        LaunchedEffect(entry.key, entry.stamp) { shortcuts = actions.menuShortcuts(entry) }
+    }
     Column(
         modifier
             .height(CELL_HEIGHT)
             .clip(shape)
-            .then(if (selected) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, shape) else Modifier)
-            .clickable { onOpen(entry, iconBounds) },
+            // The held cell, and the result Enter opens (SPEC §9.3, §10.2)
+            .then(if (selected || menu) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, shape) else Modifier)
+            .combinedClickable(onClick = { onOpen(entry, iconBounds) }, onLongClick = { menu = true }),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -437,5 +536,6 @@ internal fun AppCell(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         )
+        AppMenu(expanded = menu, entry = entry, shortcuts = shortcuts, bounds = iconBounds, onDismiss = { menu = false })
     }
 }

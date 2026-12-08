@@ -14,6 +14,9 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.drawable.toDrawable
+import android.os.UserHandle
+import java.util.Optional
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.toPath
 import kotlin.math.ceil
@@ -42,6 +45,7 @@ class IconCache(private val context: Context) {
         override fun sizeOf(key: Key, value: ImageBitmap) = value.width * value.height * 4
     }
     private val shadows = HashMap<Pair<RoundedPolygon, Int>, IconShadow>()
+    private val badges = HashMap<Pair<UserHandle, Int>, Optional<ImageBitmap>>()
 
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val densityDpi get() = context.resources.displayMetrics.densityDpi
@@ -94,6 +98,23 @@ class IconCache(private val context: Context) {
             drawable.draw(canvas)
         }
         return bitmap.asImageBitmap()
+    }
+
+    /**
+     * The profile's badge (the work briefcase) for an icon of [sizePx], drawn by the system at its corner, over the
+     * icon and outside its shape; null for the main profile. Made once per profile and size.
+     */
+    fun profileBadge(user: UserHandle, sizePx: Int): ImageBitmap? = synchronized(badges) {
+        badges.getOrPut(user to sizePx) {
+            // The system draws the badge on the blank bitmap itself when it can (same drawable back), else returns a new
+            // one: either way the result is drawn, and a result that stayed blank means no badge for this profile
+            val blank = createBitmap(sizePx, sizePx).toDrawable(context.resources)
+            val badged = context.packageManager.getUserBadgedIcon(blank, user)
+            val bitmap = createBitmap(sizePx, sizePx)
+            badged.setBounds(0, 0, sizePx, sizePx)
+            badged.draw(Canvas(bitmap))
+            if (bitmap.sameAs(createBitmap(sizePx, sizePx))) Optional.empty() else Optional.of(bitmap.asImageBitmap())
+        }.orElse(null)
     }
 
     /** The shadow under every icon of [shape] at [sizePx] (SPEC §4.2: y 1 dp, blur 1 dp, black 14 %); made once. */

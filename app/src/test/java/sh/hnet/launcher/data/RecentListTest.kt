@@ -28,6 +28,14 @@ class RecentListTest {
     }
 
     @Test
+    fun fourOfEachProfile() {
+        var list = emptyList<AppKey>()
+        list = RecentList.pushed(list, app("w", Profile.WORK))
+        for (name in listOf("a", "b", "c", "d", "e")) list = RecentList.pushed(list, app(name))
+        assertEquals(listOf("e", "d", "c", "b").map { app(it) } + app("w", Profile.WORK), list)
+    }
+
+    @Test
     fun privateSpaceIsNeverRecorded() {
         val list = RecentList.pushed(listOf(app("a")), app("b", Profile.PRIVATE))
         assertEquals(listOf(app("a")), list)

@@ -25,9 +25,18 @@ import sh.hnet.launcher.apps.Profile
 object RecentList {
     const val MAX = 4
 
-    /** [list] with [key] moved to the front and without the apps [installed] no longer knows; unchanged for an app of Private Space. */
+    /**
+     * [list] with [key] moved to the front and without the apps [installed] no longer knows; at most [MAX] of each
+     * profile, since the drawer shows the row per profile (SPEC §6.3). Unchanged for an app of Private Space.
+     */
     fun pushed(list: List<AppKey>, key: AppKey, installed: (AppKey) -> Boolean = { true }): List<AppKey> =
-        if (key.profile == Profile.PRIVATE) list else (listOf(key) + list.filter { it != key && installed(it) }).take(MAX)
+        if (key.profile == Profile.PRIVATE) list else limited(listOf(key) + list.filter { it != key && installed(it) })
+
+    /** The newest [MAX] of each profile, order kept. */
+    private fun limited(list: List<AppKey>): List<AppKey> {
+        val counts = HashMap<Profile, Int>()
+        return list.filter { key -> (counts.merge(key.profile, 1, Int::plus) ?: 0) <= MAX }
+    }
 
     @Serializable
     private data class RecentFile(val formatVersion: Int = FORMAT_VERSION, val apps: List<AppKey> = emptyList())
@@ -41,7 +50,7 @@ object RecentList {
     fun decode(text: String): List<AppKey> = try {
         json.decodeFromString(RecentFile.serializer(), text)
             .takeIf { it.formatVersion <= FORMAT_VERSION }
-            ?.apps?.filter { it.profile != Profile.PRIVATE }?.take(MAX).orEmpty()
+            ?.apps?.filter { it.profile != Profile.PRIVATE }?.let(::limited).orEmpty()
     } catch (_: SerializationException) {
         emptyList()
     } catch (_: IllegalArgumentException) {

@@ -42,6 +42,10 @@ class DrawerState(
     /** The sheet's content; set when it opens, back to the drawer once it is closed. */
     var mode by mutableStateOf(SheetMode.DRAWER)
 
+    /** Grows each time the sheet opens from closed (or while closing): what is kept per opening starts again. */
+    var openings by mutableIntStateOf(0)
+        private set
+
     /** Grows each time the search field should take the focus and show the keyboard. */
     var focusRequests by mutableIntStateOf(0)
         private set
@@ -68,6 +72,7 @@ class DrawerState(
 
     /** Opens the drawer (a tap where the sheet would come from). */
     fun open() {
+        if (!isOpen || closing) openings++
         freshIfClosing()
         if (!isOpen) mode = SheetMode.DRAWER
         animateTo(1f, 0f)
@@ -75,6 +80,7 @@ class DrawerState(
 
     /** Opens the search sheet with the keyboard (the home field, a swipe down). */
     fun openSearch() {
+        if (!isOpen || closing) openings++
         freshIfClosing()
         mode = SheetMode.SEARCH
         focusRequests++
@@ -83,6 +89,7 @@ class DrawerState(
 
     /** A drag from the home screen begins: a closed sheet opens as the drawer. */
     fun startDrag() {
+        if (!isOpen || closing) openings++
         if (closing) {
             freshIfClosing()
             mode = SheetMode.DRAWER

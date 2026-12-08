@@ -38,6 +38,7 @@ import sh.hnet.launcher.R
 import sh.hnet.launcher.about.WhatsNew
 import sh.hnet.launcher.ui.settings.AboutScreen
 import sh.hnet.launcher.ui.settings.AppLicenseScreen
+import sh.hnet.launcher.ui.settings.DrawerSettingsScreen
 import sh.hnet.launcher.ui.settings.LanguageScreen
 import sh.hnet.launcher.ui.settings.LicensesScreen
 import sh.hnet.launcher.ui.settings.ResetScreen
@@ -99,11 +100,13 @@ fun SettingsApp(onClose: () -> Unit) {
                     entry<Screen.Settings> {
                         SettingsRootScreen(
                             onBack = onClose,
+                            onOpenDrawer = { open(Screen.SettingsDrawer) },
                             onOpenLanguage = { open(Screen.SettingsLanguage) },
                             onOpenReset = { open(Screen.SettingsReset) },
                             onOpenAbout = { open(Screen.SettingsAbout) },
                         )
                     }
+                    entry<Screen.SettingsDrawer> { DrawerSettingsScreen(onBack = back) }
                     entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
                     entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
                     entry<Screen.SettingsAbout> {

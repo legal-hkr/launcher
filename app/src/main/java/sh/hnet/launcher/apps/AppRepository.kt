@@ -5,10 +5,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
+import android.net.Uri
 import androidx.core.net.toUri
 import android.graphics.Rect
 import android.os.Handler
@@ -36,6 +38,11 @@ class AppEntry(
 ) {
     /** [label] as search compares it, made once per load rather than per keystroke. */
     val searchLabel: String = SearchMatch.normalize(label)
+
+    /** Whether Uninstall is offered: not for a system app, unless it was updated (then the system offers to remove the updates). */
+    val canUninstall: Boolean = info.applicationInfo.flags.let { flags ->
+        flags and ApplicationInfo.FLAG_SYSTEM == 0 || flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0
+    }
 }
 
 /** An app shortcut as search shows it (SPEC §9.4): its labels, and [app], the activity it belongs to (for the badge). */
@@ -58,11 +65,16 @@ data class AppList(
     val loaded: Boolean = false,
     val users: Map<Profile, UserHandle> = emptyMap(),
     val apps: Map<Profile, List<AppEntry>> = emptyMap(),
+    /** Profiles that are paused (quiet mode): a paused work profile, a locked Private Space. */
+    val paused: Set<Profile> = emptySet(),
 ) {
     fun of(profile: Profile): List<AppEntry> = apps[profile].orEmpty()
 
     fun find(key: AppKey): AppEntry? = apps[key.profile]?.firstOrNull { it.key == key }
 }
+
+/** Shortcuts in an app's menu (SPEC §10.1: the system's per-activity limit, at most 4). */
+private const val MAX_MENU_SHORTCUTS = 4
 
 /**
  * The only place that talks to the system about apps (LOGIKA §5): the profiles, their launcher activities and the
@@ -71,6 +83,7 @@ data class AppList(
  */
 class AppRepository(private val context: Context, private val scope: CoroutineScope) {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
+    private val userManager = context.getSystemService(UserManager::class.java)
     private val worker = Dispatchers.Default.limitedParallelism(1)
     private val _apps = MutableStateFlow(AppList())
     val apps: StateFlow<AppList> = _apps.asStateFlow()
@@ -135,6 +148,57 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     /** The sheet closed: the next search asks the system again (LOGIKA §8.3). */
     fun forgetShortcuts() = scope.launch(worker) { shortcutCache = null }
 
+    /**
+     * Pauses or resumes [profile] (SPEC §6.5): `UserManager.requestQuietModeEnabled`, allowed to the default home app.
+     * Resuming may first ask for the profile's lock, then returns false and the system finishes it. The profile
+     * broadcasts bring the new state. Throws SecurityException without the home role.
+     */
+    fun setPaused(profile: Profile, paused: Boolean) {
+        val user = _apps.value.users[profile] ?: return
+        userManager.requestQuietModeEnabled(paused, user)
+    }
+
+    /** The system's app info page for [entry], growing from [bounds]. */
+    fun showAppInfo(entry: AppEntry, view: View, bounds: Rect?) {
+        launcherApps.startAppDetailsActivity(entry.info.componentName, entry.user, bounds, scaleUp(view, bounds))
+    }
+
+    /** The system's uninstall dialog for [entry]'s app in its profile (needs REQUEST_DELETE_PACKAGES). */
+    fun uninstallIntent(entry: AppEntry): Intent =
+        Intent(Intent.ACTION_DELETE, Uri.fromParts("package", entry.key.packageName, null))
+            .putExtra(Intent.EXTRA_USER, entry.user)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /**
+     * The shortcuts of [entry]'s activity for its menu (SPEC §10.1): dynamic first, then those from the manifest, each
+     * by its rank, at most [MAX_MENU_SHORTCUTS]; none without the home role.
+     */
+    suspend fun menuShortcuts(entry: AppEntry): List<ShortcutEntry> = withContext(worker) {
+        val query = LauncherApps.ShortcutQuery()
+            .setPackage(entry.key.packageName)
+            .setActivity(entry.info.componentName)
+            .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
+        val found = try {
+            if (launcherApps.hasShortcutHostPermission()) launcherApps.getShortcuts(query, entry.user).orEmpty() else emptyList()
+        } catch (_: IllegalStateException) {
+            emptyList()
+        } catch (_: SecurityException) {
+            emptyList()
+        }
+        found.filter { it.isEnabled }
+            .sortedWith(compareBy({ !it.isDynamic }, { it.rank }))
+            .take(MAX_MENU_SHORTCUTS)
+            .map { info ->
+                ShortcutEntry(
+                    key = ShortcutKey(info.`package`, info.id, entry.key.profile),
+                    shortLabel = info.shortLabel?.toString().orEmpty().trim(),
+                    longLabel = info.longLabel?.toString().orEmpty().trim(),
+                    app = entry.key,
+                    info = info,
+                )
+            }
+    }
+
     /** The intent that searches [text] with the default browser's search engine, without a chooser, in the browser's own task. */
     fun webSearchIntent(browser: Browser, text: String): Intent =
         Intent(Intent.ACTION_WEB_SEARCH).setPackage(browser.packageName).putExtra(android.app.SearchManager.QUERY, text)
@@ -145,11 +209,11 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(browser.packageName)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-    /** Every app's shortcuts (dynamic and from the manifest) in [profile]; none without the home role, which they need. */
-    suspend fun shortcuts(profile: Profile): List<ShortcutEntry> = withContext(worker) {
+    /** Every app's shortcuts (dynamic and from the manifest) in [profiles]; none without the home role, which they need. */
+    suspend fun shortcuts(profiles: Set<Profile>): List<ShortcutEntry> = withContext(worker) {
         // Without the home role there are none, but that is not kept: the role may come at any time
         val all = shortcutCache ?: loadShortcuts()?.also { shortcutCache = it }.orEmpty()
-        all.filter { it.key.profile == profile }
+        all.filter { it.key.profile in profiles }
     }
 
     /** Opens [entry] from its row at [bounds]; throws what the system throws (the app is gone, the shortcut disabled, the profile locked). */
@@ -213,7 +277,8 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         // Entries that were already there keep their stamp: their icons stay cached (a language change reloads only labels)
         val before = _apps.value.apps.values.flatten().associate { it.key to it.stamp }
         val apps = users.mapValues { (profile, user) -> load(null, user, profile, before) }
-        _apps.value = AppList(loaded = true, users = users, apps = apps)
+        val paused = users.filter { (profile, user) -> profile != Profile.MAIN && userManager.isQuietModeEnabled(user) }.keys
+        _apps.value = AppList(loaded = true, users = users, apps = apps, paused = paused)
         _browser.value = resolveBrowser()
         shortcutCache = null
         _shortcutsChanged.value++

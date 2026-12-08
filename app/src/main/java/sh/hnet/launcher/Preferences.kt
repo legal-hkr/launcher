@@ -1,6 +1,7 @@
 package sh.hnet.launcher
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -20,10 +21,26 @@ class Preferences(private val context: Context) {
         context.settings.edit { it[SEARCH_ENGINE] = engine.key }
     }
 
+    /** Settings › App drawer › Recently opened (SPEC §6.3), on by default; turning it off clears the record. */
+    val recentEnabled: Flow<Boolean> = context.settings.data.map { it[RECENT] ?: true }.distinctUntilChanged()
+
+    suspend fun setRecentEnabled(enabled: Boolean) {
+        context.settings.edit { it[RECENT] = enabled }
+    }
+
+    /** Settings › App drawer › Show the keyboard at once (SPEC §9.3), when the drawer opens with a swipe; off by default. */
+    val keyboardAtOnce: Flow<Boolean> = context.settings.data.map { it[KEYBOARD_AT_ONCE] ?: false }.distinctUntilChanged()
+
+    suspend fun setKeyboardAtOnce(enabled: Boolean) {
+        context.settings.edit { it[KEYBOARD_AT_ONCE] = enabled }
+    }
+
     /** Restore defaults (Settings › Reset): every setting of this store back to its default. */
     suspend fun restoreDefaults() = context.settings.edit { it.clear() }
 
     private companion object {
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
+        val RECENT = booleanPreferencesKey("recent")
+        val KEYBOARD_AT_ONCE = booleanPreferencesKey("keyboard_at_once")
     }
 }
