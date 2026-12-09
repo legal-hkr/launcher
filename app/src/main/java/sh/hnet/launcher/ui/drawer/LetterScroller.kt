@@ -75,6 +75,8 @@ fun LetterScroller(state: LazyGridState, letters: List<LetterStart>, itemCount: 
         if (scrolling || dragging) shown = true else { delay(1500); shown = false }
     }
     val lettersNow by rememberUpdatedState(letters)
+    // The gesture outlives a switch of the list (Personal / Work hand it another grid): it always reads the one shown
+    val stateNow by rememberUpdatedState(state)
     val countNow by rememberUpdatedState(itemCount)
     val onLetterNow by rememberUpdatedState(onLetter)
 
@@ -84,17 +86,19 @@ fun LetterScroller(state: LazyGridState, letters: List<LetterStart>, itemCount: 
 
         // Read in the layout phase (the thumb's offset) and when a drag starts, never in composition: scrolling recomposes nothing
         fun listFraction(): Float {
-            val visible = state.layoutInfo.visibleItemsInfo.size
-            return (state.firstVisibleItemIndex.toFloat() / (countNow - visible).coerceAtLeast(1)).coerceIn(0f, 1f)
+            val visible = stateNow.layoutInfo.visibleItemsInfo.size
+            return (stateNow.firstVisibleItemIndex.toFloat() / (countNow - visible).coerceAtLeast(1)).coerceIn(0f, 1f)
         }
 
         // The same mapping as the thumb's position: a fraction is the list's first visible item. At the very top the
         // list goes to its first item (the Recent row above the first letter), the bubble still showing the first letter.
+        // The letter under the finger: the track spans every item, so a short list's last letters are reachable too (a
+        // list a row or two taller than the screen showed only its first letter); the list goes to the letter's first
+        // item as far as it can scroll
         fun targetAt(fraction: Float): Pair<String, Int> {
-            val visible = state.layoutInfo.visibleItemsInfo.size
-            val first = (fraction * (countNow - visible).coerceAtLeast(1)).roundToInt()
-            val start = lettersNow.lastOrNull { it.index <= first } ?: lettersNow.first()
-            return start.letter to if (first == 0) 0 else start.index
+            val item = (fraction * (countNow - 1).coerceAtLeast(1)).roundToInt()
+            val start = lettersNow.lastOrNull { it.index <= item } ?: lettersNow.first()
+            return start.letter to if (item == 0) 0 else start.index
         }
 
         AnimatedVisibility(
@@ -122,6 +126,8 @@ fun LetterScroller(state: LazyGridState, letters: List<LetterStart>, itemCount: 
                     Modifier
                         .size(TOUCH_WIDTH, THUMB_HEIGHT)
                         .pointerInput(Unit) {
+                            // Cancelled mid-drag (the node gone, a configuration change): the bubble goes too
+                            try {
                             detectVerticalDragGestures(
                                 onDragStart = {
                                     dragFraction = listFraction()
@@ -149,7 +155,14 @@ fun LetterScroller(state: LazyGridState, letters: List<LetterStart>, itemCount: 
                                 }
                                 if (index != scrolledTo) {
                                     scrolledTo = index
-                                    scope.launch { state.scrollToItem(index) }
+                                    scope.launch { stateNow.scrollToItem(index) }
+                                }
+                            }
+                            } finally {
+                                if (dragging) {
+                                    dragging = false
+                                    current = null
+                                    onLetterNow(null)
                                 }
                             }
                         },

@@ -494,7 +494,8 @@ private fun AllApps(
     LaunchedEffect(hasCard) {
         if (hasCard && state.firstVisibleItemIndex == 1 && state.firstVisibleItemScrollOffset == 0) state.requestScrollToItem(0)
     }
-    val firstApp = (if (card != null) 1 else 0) + (if (recent.isEmpty()) 0 else 2)
+    // The card; Recently opened's header and row, then All apps' header (the owner, 9 Dec 2026: the two apart)
+    val firstApp = (if (card != null) 1 else 0) + (if (recent.isEmpty()) 0 else 3)
     val letters = remember(sections, firstApp) {
         sections.mapIndexedNotNull { i, letter -> if (i == 0 || sections[i - 1] != letter) LetterStart(letter, firstApp + i) else null }
     }
@@ -544,6 +545,14 @@ private fun AllApps(
                             }
                         }
                     }
+                }
+                item(key = "all_header", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        stringResource(R.string.label_all_apps),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.animateItem().padding(start = 28.dp - SIDE_MARGIN, top = 16.dp, bottom = 4.dp),
+                    )
                 }
             }
             items(entries, key = { it.gridKey }) { entry ->

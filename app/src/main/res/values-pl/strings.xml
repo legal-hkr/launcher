@@ -200,4 +200,5 @@
     <string name="button_not_now">Nie teraz</string>
     <string name="title_show_default">Pokazać aplikację %1$s?</string>
     <string name="desc_show_default">%1$s jest znowu domyślną aplikacją. Jej ikona jest ukryta.</string>
+    <string name="label_all_apps">Wszystkie</string>
 </resources>
