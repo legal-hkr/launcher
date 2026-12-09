@@ -16,7 +16,7 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- Package visibility without QUERY_ALL_PACKAGES (LOGIKA §2): every app with a launcher icon, and the browsers –
+    <!-- What the launcher asks the system for by intent (LOGIKA §2), kept beside QUERY_ALL_PACKAGES (stage 6c), which makes every package visible anyway: every app with a launcher icon, and the browsers –
          the default one takes what is typed in the search field (SPEC §9.6). -->
     <queries>
         <intent>

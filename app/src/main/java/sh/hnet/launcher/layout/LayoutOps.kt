@@ -292,6 +292,39 @@ object LayoutOps {
         return layout.copy(grids = grids, dock = layout.dock.mapNotNull { it.cleaned() }, drawerFolders = folders)
     }
 
+    /** Every app key the layout's icons point at: pages, dock, folders, drawer folders. */
+    fun appKeys(layout: Layout): Set<AppKey> {
+        val keys = HashSet<AppKey>()
+        fun Item.collect() {
+            when (this) {
+                is AppItem -> keys += app
+                is FolderItem -> items.forEach { it.collect() }
+                else -> {}
+            }
+        }
+        layout.grids.values.forEach { grid -> grid.pages.forEach { page -> page.items.forEach { it.item.collect() } } }
+        layout.dock.forEach { it.collect() }
+        layout.drawerFolders.values.forEach { list -> list.forEach { it.collect() } }
+        return keys
+    }
+
+    /**
+     * Every icon of the app [from] pointed at [to] instead (an app back from the archive whose launcher activity was
+     * renamed meanwhile): in its place, in the dock and in folders; nothing else changes.
+     */
+    fun retarget(layout: Layout, from: AppKey, to: AppKey): Layout {
+        fun Item.moved(): Item = when (this) {
+            is AppItem -> if (app == from) copy(app = to) else this
+            is FolderItem -> copy(items = items.map { it.moved() })
+            else -> this
+        }
+        val grids = layout.grids.mapValues { (_, grid) ->
+            grid.copy(pages = grid.pages.map { page -> page.copy(items = page.items.map { placed -> placed.copy(item = placed.item.moved()) }) })
+        }
+        val folders = layout.drawerFolders.mapValues { (_, list) -> list.map { it.moved() as FolderItem } }
+        return layout.copy(grids = grids, dock = layout.dock.map { it.moved() }, drawerFolders = folders)
+    }
+
     /**
      * A dragged [item] dropped on [page] at [landing] (LOGIKA §11–12): taken from where it was ([from], its id, when it
      * was on the home screen), the items in its way moved, a page past the last one added for it, and afterwards the

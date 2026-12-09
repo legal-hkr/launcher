@@ -83,7 +83,7 @@ fun IconSettingsScreen(onBack: () -> Unit) {
     val sample = list.of(Profile.MAIN).let { main -> main.firstOrNull { it.key.packageName == phone } ?: main.firstOrNull() }
     val themedOrNull by app.preferences.themedIcons.collectAsStateWithLifecycle(null)
     val themedInDrawerOrNull by app.preferences.themedIconsInDrawer.collectAsStateWithLifecycle(null)
-    val dots by app.preferences.notificationDots.collectAsStateWithLifecycle(true)
+    val dotsOrNull by app.preferences.notificationDots.collectAsStateWithLifecycle(null)
     val access by app.notifications.access.collectAsStateWithLifecycle()
     // Granted or taken away in the system's settings: asked again on every return
     LifecycleResumeEffect(Unit) {
@@ -94,6 +94,7 @@ fun IconSettingsScreen(onBack: () -> Unit) {
         // Shown once read: no switch moving and no tile changing in the first frames
         val themed = themedOrNull ?: return@SettingsPage
         val themedInDrawer = themedInDrawerOrNull ?: return@SettingsPage
+        val dots = dotsOrNull ?: return@SettingsPage
         SettingsGroupHeader(stringResource(R.string.title_shape))
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),

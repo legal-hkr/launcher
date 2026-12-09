@@ -121,7 +121,9 @@ class Notifications(private val context: Context) {
         }
         return try {
             intent.send(context, 0, null, null, null, null, options)
-            if (info.autoCancel) dismiss(info)
+            // Before Android 16 the start may be refused without a word: the notification stays rather than vanish
+            // with nothing opened
+            if (info.autoCancel && options != null) dismiss(info)
             true
         } catch (_: PendingIntent.CanceledException) {
             false

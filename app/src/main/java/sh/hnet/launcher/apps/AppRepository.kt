@@ -95,6 +95,9 @@ sealed interface PackageEvent {
     data class Installed(override val packageName: String, override val profile: Profile) : PackageEvent
     data class Removed(override val packageName: String, override val profile: Profile) : PackageEvent
 
+    /** Back from the archive: its icons stay where they were, pointed at its launcher activity if that was renamed. */
+    data class Unarchived(override val packageName: String, override val profile: Profile) : PackageEvent
+
     /** Updated, enabled or disabled: its launcher activities may be others now. */
     data class Changed(override val packageName: String, override val profile: Profile) : PackageEvent
 }
@@ -119,6 +122,9 @@ data class Browser(val packageName: String, val label: String, val searches: Boo
  */
 data class Install(val packageName: String, val user: UserHandle, val profile: Profile?, val label: String, val icon: Bitmap?, val isNew: Boolean)
 
+/** A session waiting longer than this, never started, isn't shown (its installer died without abandoning it). */
+private const val STALE_SESSION_MS = 24 * 60 * 60 * 1000L
+
 /** An install's progress while it waits in the queue (an empty ring). */
 const val QUEUED = -1f
 
@@ -138,7 +144,7 @@ data class AppList(
     fun find(key: AppKey): AppEntry? = apps[key.profile]?.firstOrNull { it.key == key }
 }
 
-/** The App lock's permission (no SDK constant for apps). */
+/** The App lock's permission (`Manifest.permission.LOCK_APPS` is only in 37.2's SDK; the string works on every version). */
 private const val LOCK_APPS = "android.permission.LOCK_APPS"
 
 /** Shortcuts in an app's menu (SPEC §10.1: the system's per-activity limit, at most 4). */
@@ -170,10 +176,7 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     /** Whether the home role was there at the last resume (shortcuts need it). */
     private var hostSeen = false
 
-    /** Whether the home role was looked at since the start (worker only). */
-    private var hostChecked = false
-
-    /** Whether LOCK_APPS was held at the last look (worker only). */
+    /** Whether LOCK_APPS was held when the apps were last read (worker only). */
     private var lockInfoSeen = false
 
     private val _installs = MutableStateFlow<Map<Pair<String, UserHandle>, Install>>(emptyMap())
@@ -251,11 +254,8 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         }
         // The App lock's state is told only to the home app holding LOCK_APPS (granted with the role, after an update
         // a moment later): read the apps again when it comes after they were read
-        val lockInfo = context.checkSelfPermission(LOCK_APPS) == PackageManager.PERMISSION_GRANTED
-        if (hostChecked && lockInfo && !lockInfoSeen) reloadAll()
-        lockInfoSeen = lockInfo
+        if (context.checkSelfPermission(LOCK_APPS) == PackageManager.PERMISSION_GRANTED && !lockInfoSeen) reloadAll()
         hostSeen = host
-        hostChecked = true
         _browser.value = resolveBrowser()
         // The home role may have come or gone meanwhile (shortcuts need it), and nothing announces that
         shortcutCache = null
@@ -449,6 +449,7 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
 
     private fun reloadAll() = scope.launch(worker) {
         val users = profiles()
+        lockInfoSeen = context.checkSelfPermission(LOCK_APPS) == PackageManager.PERMISSION_GRANTED
         // Entries that were already there keep their stamp: their icons stay cached (a language change reloads only labels)
         val before = _apps.value.apps.values.flatten().associate { it.key to it.stamp }
         // Packages whose storage is out aren't listed by the system: their entries stay, marked (SPEC §4.6)
@@ -574,7 +575,7 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         _shortcutsChanged.value++
         event?.let { make ->
             val made = make(profile)
-            _events.emit(if (wasArchived && made is PackageEvent.Installed) PackageEvent.Changed(packageName, profile) else made)
+            _events.emit(if (wasArchived && made is PackageEvent.Installed) PackageEvent.Unarchived(packageName, profile) else made)
         }
     }
 
@@ -645,14 +646,17 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
             }
             val users = _apps.value.users
             // One per package and user: the running session before a waiting one, the furthest first
+            // A session left waiting a day (its installer gone without abandoning it) is no install any more
+            val now = System.currentTimeMillis()
             val chosen = all
-                .filter { it.appPackageName != null && !it.isStaged }
+                .filter { it.appPackageName != null && !it.isStaged && (it.isActive || now - it.updatedMillis < STALE_SESSION_MS) }
                 .groupBy { it.appPackageName!! to it.user }
                 .mapValues { (_, list) -> list.maxWith(compareBy({ it.isActive }, { it.progress })) }
             val installs = HashMap<Pair<String, UserHandle>, Install>()
             val progress = HashMap<Pair<String, UserHandle>, Float>()
             for ((key, info) in chosen) {
-                installs[key] = Install(key.first, key.second, users.entries.firstOrNull { it.value == key.second }?.key, info.appLabel?.toString().orEmpty(), sessionIcon(info), isNew(key.first, key.second))
+                val new = sessionNew.getOrPut(info.sessionId) { isNew(key.first, key.second) }
+                installs[key] = Install(key.first, key.second, users.entries.firstOrNull { it.value == key.second }?.key, info.appLabel?.toString().orEmpty(), sessionIcon(info), new)
                 // A session not running yet waits in the queue: an empty ring
                 progress[key] = if (info.isActive) info.progress else QUEUED
             }
@@ -661,7 +665,9 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
                 installs[key] = Install(key.first, key.second, users.entries.firstOrNull { it.value == key.second }?.key, "", null, isNew(key.first, key.second))
                 progress[key] = loaded
             }
-            sessionIcons.keys.retainAll(all.map { it.sessionId }.toSet())
+            val ids = all.map { it.sessionId }.toSet()
+            sessionIcons.keys.retainAll(ids)
+            sessionNew.keys.retainAll(ids)
             // The progress first (a new ring's first frame isn't empty), to the rings alone; a new value of the installs
             // only when they themselves change
             Snapshot.withMutableSnapshot {
@@ -673,6 +679,9 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     }
 
     private val readPending = AtomicBoolean(false)
+
+    /** Whether each session installs its app for the first time, asked once per session (worker only). */
+    private val sessionNew = HashMap<Int, Boolean>()
 
     /** The sessions' icons by id (the list of all sessions comes without them), asked once and on new badging (worker only). */
     private val sessionIcons = HashMap<Int, Bitmap?>()

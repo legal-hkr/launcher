@@ -73,7 +73,9 @@ class IconCache(private val context: Context) {
         val key = Key(entry.key, entry.stamp, sizePx)
         monochromes.get(key)?.let { return it }
         return withContext(dispatcher) {
-            val layer = (appIcon(entry) as? AdaptiveIconDrawable)?.monochrome
+            // Not read now (its storage going out): nothing kept, asked again next time
+            val icon = appIcon(entry) ?: return@withContext Optional.empty()
+            val layer = (icon as? AdaptiveIconDrawable)?.monochrome
             val result = if (layer == null) {
                 Optional.empty()
             } else {

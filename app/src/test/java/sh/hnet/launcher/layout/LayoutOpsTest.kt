@@ -242,4 +242,20 @@ class LayoutOpsTest {
         val placed = items.first { it.item == dragged }
         assertFalse(placed.x == 1 && placed.y == 1)
     }
+
+    @Test
+    fun retargetMovesAnAppsIconsEverywhere() {
+        val old = app("mail")
+        val new = AppKey("pkg.mail/.Start", Profile.MAIN)
+        val onPage = AppItem(1, old)
+        val inDock = AppItem(2, old)
+        val other = AppItem(3, app("other"))
+        val folder = FolderItem(4, "", listOf(AppItem(5, old), other))
+        val start = layout(4, 5, listOf(Placed(onPage, 0, 0), Placed(folder, 1, 0))).copy(dock = listOf(inDock))
+        val moved = LayoutOps.retarget(start, old, new)
+        assertEquals(setOf(new, other.app), LayoutOps.appKeys(moved))
+        assertEquals(onPage.id, (moved.at(0, 0, 0) as AppItem).id)
+        assertEquals(new, (moved.dock.single() as AppItem).app)
+        assertEquals(other, (moved.at(0, 1, 0) as FolderItem).items[1])
+    }
 }

@@ -519,7 +519,7 @@ class HomeModel(
         val now = _layout.value ?: return null
         // Its page may have gone meanwhile (left empty by it): it comes back
         val (current, aligned) = alignedWithDrops(now, removed)
-        val restored = withoutMissingActivities(LayoutOps.undo(current, aligned), null)
+        val restored = withoutMissingActivities(LayoutOps.undo(current, aligned), null, storageOut)
         val hidden = current.hidden.map { it.packageName to it.profile }.toSet()
         set(LayoutOps.removeWhere(restored) { item ->
             (item is AppItem && (item.app.packageName to item.app.profile) in hidden) || (item is ShortcutItem && (item.shortcut.packageName to item.shortcut.profile) in hidden)
@@ -714,6 +714,18 @@ class HomeModel(
                 val pruned = withoutMissingActivities(current, event.packageName)
                 if (pruned != current) set(pruned)
             }
+            // Back from the archive, often a newer version: an icon whose launcher activity was renamed meanwhile points
+            // at the app's (first) one instead of going
+            is PackageEvent.Unarchived -> _layout.value?.let { current ->
+                val entries = apps.apps.value.of(event.profile).filter { it.key.packageName == event.packageName }
+                val main = entries.firstOrNull() ?: return@let
+                var moved = current
+                for (old in LayoutOps.appKeys(current).filter { it.packageName == event.packageName && it.profile == event.profile }) {
+                    if (entries.none { it.key == old }) moved = LayoutOps.retarget(moved, old, main.key)
+                }
+                val pruned = withoutMissingActivities(moved, event.packageName)
+                if (pruned != current) set(pruned)
+            }
             is PackageEvent.Installed -> {
                 // New apps on the home screen (SPEC §4.1): personal and work, never Private Space; only icons not there yet
                 if (event.profile == Profile.PRIVATE || !preferences.newAppsOnHome.first()) return
@@ -748,7 +760,7 @@ class HomeModel(
         layout.drawerFolders.values.forEach { folders -> folders.forEach(::collect) }
         var result = layout
         // Apps on storage that is out at the start (an SD card): no activity listed, but theirs stay until it is back
-        val storageOut = HashSet<Pair<String, Profile>>()
+        storageOut.clear()
         for ((packageName, profile) in packages) {
             if (!apps.isInstalled(packageName, profile)) {
                 result = LayoutOps.removePackage(result, packageName, profile)
@@ -770,6 +782,9 @@ class HomeModel(
      * [layout] without app icons whose activity isn't in the list while its profile is there and running (a paused
      * work profile may list nothing, so it is left alone); only [packageName]'s when given.
      */
+    /** Apps found on storage that was out at the start: their icons are never taken for gone (an SD card). */
+    private val storageOut = HashSet<Pair<String, Profile>>()
+
     private fun withoutMissingActivities(layout: Layout, packageName: String?, keep: Set<Pair<String, Profile>> = emptySet()): Layout {
         val list = apps.apps.value
         return LayoutOps.removeWhere(layout) { item ->

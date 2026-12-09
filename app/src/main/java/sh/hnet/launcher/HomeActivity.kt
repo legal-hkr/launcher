@@ -1,5 +1,7 @@
 package sh.hnet.launcher
 
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import sh.hnet.launcher.ui.components.LocalIconStates
 import sh.hnet.launcher.ui.components.IconStates
 import androidx.compose.runtime.remember
@@ -90,9 +92,10 @@ class HomeActivity : ComponentActivity() {
                 val dotsOn by app.preferences.notificationDots.collectAsStateWithLifecycle(true)
                 val dots = remember(notified, access, dotsOn) { NotificationDots(if (access && dotsOn) notified.keys else emptySet()) }
                 // Icon states (SPEC §4.6): paused profiles and installs under way
-                val appList by app.apps.apps.collectAsStateWithLifecycle()
+                // Only the paused profiles of the app list: not every package change at the root
+                val paused by remember { app.apps.apps.map { it.paused }.distinctUntilChanged() }.collectAsStateWithLifecycle(emptySet())
                 val installs by app.apps.installs.collectAsStateWithLifecycle()
-                val states = remember(appList.paused, installs) { IconStates(appList.paused, installs, app.apps.installProgress) }
+                val states = remember(paused, installs) { IconStates(paused, installs, app.apps.installProgress) }
                 val current = shape
                 val home = themed
                 val drawer = themedInDrawer

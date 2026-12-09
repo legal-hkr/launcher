@@ -624,8 +624,10 @@ fun HomeScreen(
             val info = item.appWidgetId?.let(app.widgets::info) ?: return@describe null
             val current = grid ?: return@describe null
             val placed = layout?.let { LayoutOps.placed(it, item.id) } ?: return@describe null
-            val cellWidth = geometry.grid.width / density.density / current.columns
-            val cellHeight = geometry.page.height / density.density / current.rows
+            // The cells at full size (the page may still be scaled by a drag or edit mode)
+            val cells = app.home.cells.takeIf { it.width > 0f && it.columns == current.columns } ?: return@describe null
+            val cellWidth = cells.width
+            val cellHeight = cells.height
             val limits = app.widgets.limits(info, Span(placed.spanX, placed.spanY), cellWidth, cellHeight, current.columns, current.rows)
             val reconfigurable = info.configure != null && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
             Triple(limits, reconfigurable, info.loadLabel(context.packageManager))
@@ -1458,7 +1460,7 @@ fun HomeScreen(
             DropTargetBar(drag, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 4.dp))
         }
         // Over the open drawer as the drawer's icons, on the home screen as the home screen's
-        CompositionLocalProvider(LocalThemedIcons provides if (drawer.progress > 0f) LocalDrawerThemedIcons.current else LocalThemedIcons.current) {
+        CompositionLocalProvider(LocalThemedIcons provides if (drawer.isOpen) LocalDrawerThemedIcons.current else LocalThemedIcons.current) {
             DraggedIcon(drag, iconSize)
         }
 
