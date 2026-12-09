@@ -1065,7 +1065,20 @@ fun HomeScreen(
                         Spacer(Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(16.dp))
-                    PageIndicator(pager.pageCount, pager.currentPage, Modifier.align(Alignment.CenterHorizontally))
+                    // Shown while the pages move, gone a second after they stop (the owner, 9 Dec 2026); always while
+                    // something is dragged or the pages are arranged, when where one is matters
+                    var indicatorShown by remember { mutableStateOf(false) }
+                    val moving = pager.isScrollInProgress || drag.active || editing
+                    LaunchedEffect(moving) {
+                        if (moving) {
+                            indicatorShown = true
+                        } else {
+                            delay(INDICATOR_LINGER_MS)
+                            indicatorShown = false
+                        }
+                    }
+                    val indicatorAlpha by animateFloatAsState(if (indicatorShown) 1f else 0f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "indicator")
+                    PageIndicator(pager.pageCount, pager.currentPage, Modifier.align(Alignment.CenterHorizontally).graphicsLayer { alpha = indicatorAlpha })
                     Spacer(Modifier.height(24.dp))
                     if (editing) {
                         // Edit mode's row (SPEC §7.1); Widgets joins it with stage 3
@@ -1291,6 +1304,9 @@ private const val MERGE_HOLD = 1.3f
 /** The pages' scale in edit mode (SPEC §7.1) and while something is dragged (Launcher3's spring-loaded state). */
 private const val EDIT_SCALE = 0.8f
 private const val SPRING_SCALE = 0.85f
+
+/** How long the page indicator stays after the pages stop. */
+private const val INDICATOR_LINGER_MS = 300L
 
 /** The request code of a widget's reconfiguration (its result is not read). */
 private const val REQUEST_RECONFIGURE = 3
