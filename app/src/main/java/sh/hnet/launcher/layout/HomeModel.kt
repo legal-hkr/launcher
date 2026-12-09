@@ -288,6 +288,7 @@ class HomeModel(
     fun remove(id: Long): Removed? {
         val current = _layout.value ?: return null
         val (layout, removed) = LayoutOps.remove(current, id)
+        removed?.let { removalMarks[it] = pageDrops.size }
         // A shortcut stays pinned while Undo is offered
         (removed?.item as? ShortcutItem)?.let { hold(it.shortcut) }
         if (removed != null) set(layout)
@@ -312,31 +313,38 @@ class HomeModel(
      * [packageName] in [profile] hidden (SPEC §13.2); the layout before and after, for Undo ([undoHide]). The app's
      * recents go too.
      */
-    fun hide(packageName: String, profile: Profile): Pair<Layout, Layout>? {
+    fun hide(packageName: String, profile: Profile): HideChange? {
         val current = _layout.value ?: return null
         val after = LayoutOps.hide(current, packageName, profile)
         if (after === current) return null
         set(after)
-        return current to after
+        return HideChange(current, after).also { hideChanges += it }
     }
 
     /** Several apps hidden at once (the default apps' duplicates, SPEC §13.4); before and after, for Undo. */
-    fun hideAll(keys: List<Pair<String, Profile>>): Pair<Layout, Layout>? {
+    fun hideAll(keys: List<Pair<String, Profile>>): HideChange? {
         val current = _layout.value ?: return null
         val after = keys.fold(current) { layout, (packageName, profile) -> LayoutOps.hide(layout, packageName, profile) }
         if (after === current) return null
         set(after)
-        return current to after
+        return HideChange(current, after).also { hideChanges += it }
     }
 
     /** Undo of [hideAll]. */
-    fun undoHideAll(change: Pair<Layout, Layout>, keys: List<Pair<String, Profile>>) {
-        if (_layout.value === change.second) set(change.first) else keys.forEach { (packageName, profile) -> show(packageName, profile) }
+    fun undoHideAll(change: HideChange, keys: List<Pair<String, Profile>>) {
+        hideChanges -= change
+        if (_layout.value === change.after) set(change.before) else keys.forEach { (packageName, profile) -> show(packageName, profile) }
+    }
+
+    /** A hiding's Undo has passed. */
+    fun forgetHide(change: HideChange) {
+        hideChanges -= change
     }
 
     /** Undo of a hiding: the layout as it was when nothing changed since, else Show. */
-    fun undoHide(change: Pair<Layout, Layout>, packageName: String, profile: Profile) {
-        if (_layout.value === change.second) set(change.first) else show(packageName, profile)
+    fun undoHide(change: HideChange, packageName: String, profile: Profile) {
+        hideChanges -= change
+        if (_layout.value === change.after) set(change.before) else show(packageName, profile)
     }
 
     /**
@@ -354,6 +362,51 @@ class HomeModel(
 
     /** Whether the system's pinned shortcuts were read at least once. */
     private var pinsKnown = false
+
+    /**
+     * Pages left empty (by a removal, a hiding, an uninstall) go, but the first (SPEC §4.1). Undo still offered for
+     * what left them empty brings them back (the owner, 9 Dec 2026): each pass of drops is logged for it.
+     */
+    fun dropEmptyPages() {
+        val current = _layout.value ?: return
+        val (after, dropped) = LayoutOps.withoutEmptyPages(current)
+        if (dropped.isEmpty()) return
+        // Nothing to undo: the log starts anew
+        if (removalMarks.isEmpty()) pageDrops.clear()
+        pageDrops += dropped
+        // A hiding whose Undo is offered: its layout before keeps the page; after the drop it is still the one to undo
+        hideChanges.forEach { if (it.after === current) it.after = after }
+        set(after)
+    }
+
+    /** The passes of page drops so far, each the indices that went (in the indexing before that pass). */
+    private val pageDrops = mutableListOf<List<Int>>()
+
+    /** Removals whose Undo is offered, and how many passes of page drops there were when they were made. */
+    private val removalMarks = java.util.IdentityHashMap<Removed, Int>()
+
+    /** Hidings whose Undo is offered. */
+    private val hideChanges = mutableListOf<HideChange>()
+
+    /** A hiding: the layout before, and after (following page drops made since). */
+    class HideChange(val before: Layout, var after: Layout)
+
+    /**
+     * [removed] as it stands now: a page index moved by drops since, or – its page gone – that page put back in [layout]
+     * where it was.
+     */
+    private fun alignedWithDrops(layout: Layout, removed: Removed): Pair<Layout, Removed> {
+        val mark = removalMarks.remove(removed) ?: return layout to removed
+        val where = removed.where as? Where.OnPage ?: return layout to removed
+        var page = where.page
+        var gone = false
+        for (pass in pageDrops.drop(mark)) {
+            if (!gone && page in pass) gone = true
+            page -= pass.count { it < page }
+        }
+        val base = if (gone) LayoutOps.insertPage(layout, page) else layout
+        return base to removed.copy(where = where.copy(page = page))
+    }
 
     /** Widget [id] resized to [x], [y], [w] × [h] cells (SPEC §11.5); nothing when the cells aren't free. */
     fun resizeWidget(id: Long, x: Int, y: Int, w: Int, h: Int) {
@@ -394,6 +447,7 @@ class HomeModel(
 
     /** A removed widget's id goes once its Undo has passed (LOGIKA §13.3), unless it came back meanwhile. */
     fun forgetRemoved(removed: Removed) {
+        removalMarks.remove(removed)
         (removed.item as? ShortcutItem)?.let { shortcut ->
             release(shortcut.shortcut)
             _layout.value?.let(::syncPins)
@@ -420,7 +474,8 @@ class HomeModel(
     }
 
     /** Puts [removed] back, unless its app was uninstalled meanwhile (it would hold a cell without an icon). */
-    fun undo(removed: Removed) {
+    /** Puts [removed] back (see above); the page it came back to (when it was on a page), for showing it. */
+    fun undo(removed: Removed): Int? {
         val item = removed.item
         if (item is ShortcutItem) {
             release(item.shortcut)
@@ -428,23 +483,28 @@ class HomeModel(
             val appThere = apps.apps.value.of(item.shortcut.profile).any { it.key.packageName == item.shortcut.packageName }
             if (!appThere || item.shortcut !in _pinned.value) {
                 _layout.value?.let(::syncPins)
-                return
+                return null
             }
             shortcutAdditions++
         }
-        if (item is AppItem && apps.apps.value.find(item.app) == null) return
+        if (item is AppItem && apps.apps.value.find(item.app) == null) return null
         // A widget whose app went meanwhile would only show its failed frame
-        if (item is WidgetItem && item.appWidgetId?.let(widgets::info) == null) return
+        if (item is WidgetItem && item.appWidgetId?.let(widgets::info) == null) return null
         // A folder whose apps were uninstalled meanwhile comes back without them (dissolved when one is left); nothing of
         // an app hidden meanwhile comes back
-        _layout.value?.let { current ->
-            val restored = withoutMissingActivities(LayoutOps.undo(current, removed), null)
-            val hidden = current.hidden.map { it.packageName to it.profile }.toSet()
-            set(LayoutOps.removeWhere(restored) { item ->
-                (item is AppItem && (item.app.packageName to item.app.profile) in hidden) || (item is ShortcutItem && (item.shortcut.packageName to item.shortcut.profile) in hidden)
-            })
-        }
+        val now = _layout.value ?: return null
+        // Its page may have gone meanwhile (left empty by it): it comes back
+        val (current, aligned) = alignedWithDrops(now, removed)
+        val restored = withoutMissingActivities(LayoutOps.undo(current, aligned), null)
+        val hidden = current.hidden.map { it.packageName to it.profile }.toSet()
+        set(LayoutOps.removeWhere(restored) { item ->
+            (item is AppItem && (item.app.packageName to item.app.profile) in hidden) || (item is ShortcutItem && (item.shortcut.packageName to item.shortcut.profile) in hidden)
+        })
+        return if (removed.where is Where.OnPage) pageOf(item.id) else null
     }
+
+    /** The page [id] stands on, or null. */
+    private fun pageOf(id: Long): Int? = _layout.value?.let { layout -> LayoutOps.grid(layout)?.pages?.indexOfFirst { page -> page.items.any { it.item.id == id } }?.takeIf { it >= 0 } }
 
     private fun set(layout: Layout) {
         _layout.value = layout

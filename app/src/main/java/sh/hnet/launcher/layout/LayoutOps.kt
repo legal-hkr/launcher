@@ -460,6 +460,26 @@ object LayoutOps {
     }
 
     /** Pages left empty go, except the first (SPEC §4.1). */
+    /**
+     * The layout without its empty pages but the first (SPEC §4.1), hidden apps' remembered pages following; and the
+     * indices of the pages that went.
+     */
+    fun withoutEmptyPages(layout: Layout, size: String = Layout.COMPACT): Pair<Layout, List<Int>> {
+        val grid = grid(layout, size) ?: return layout to emptyList()
+        val (kept, _, indices) = dropEmptyPagesMapped(grid)
+        if (indices.size == grid.pages.size) return layout to emptyList()
+        return withGrid(layout, size, kept).hiddenPagesAfter(indices) to grid.pages.indices.filter { it !in indices }
+    }
+
+    /** An empty page put back at [index] (Undo of what left it empty), hidden apps' remembered pages after it following. */
+    fun insertPage(layout: Layout, index: Int, size: String = Layout.COMPACT): Layout {
+        val grid = grid(layout, size) ?: return layout
+        val at = index.coerceIn(0, grid.pages.size)
+        val pages = grid.pages.toMutableList().apply { add(at, Page()) }
+        val hidden = layout.hidden.map { app -> app.copy(taken = app.taken.map { if (it.page >= at) it.copy(page = it.page + 1) else it }) }
+        return withGrid(layout, size, grid.copy(pages = pages)).copy(hidden = hidden)
+    }
+
     fun dropEmptyPages(grid: Grid): Grid {
         val kept = grid.pages.filterIndexed { index, page -> index == 0 || page.items.isNotEmpty() }
         return grid.copy(pages = kept)

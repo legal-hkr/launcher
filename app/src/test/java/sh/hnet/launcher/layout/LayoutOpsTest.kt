@@ -203,4 +203,18 @@ class LayoutOpsTest {
         val moved = LayoutOps.placed(LayoutOps.resizePlaced(wider, 50, 1, 0, 2, 3), 50)!!
         assertEquals(listOf(1, 0, 2, 3), listOf(moved.x, moved.y, moved.spanX, moved.spanY))
     }
+
+    @Test
+    fun emptyPagesGoAndAPageComesBackWhereItWas() {
+        val a = item("a")
+        val c = item("c")
+        val start = Layout(grids = mapOf(Layout.COMPACT to Grid(4, 5, listOf(Page(listOf(Placed(a, 0, 0))), Page(), Page(listOf(Placed(c, 0, 0)))))))
+        val (dropped, gone) = LayoutOps.withoutEmptyPages(start)
+        assertEquals(listOf(1), gone)
+        assertEquals(2, dropped.grid().pages.size)
+        val back = LayoutOps.insertPage(dropped, 1)
+        assertEquals(3, back.grid().pages.size)
+        assertTrue(back.grid().pages[1].items.isEmpty())
+        assertEquals(c, back.at(2, 0, 0))
+    }
 }

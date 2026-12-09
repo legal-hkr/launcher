@@ -519,8 +519,14 @@ fun HomeScreen(
                     scope.launch {
                         snackbars.currentSnackbarData?.dismiss()
                         val names = card.duplicates.distinctBy { it.key.packageName }.joinToString(", ") { it.label }
-                        if (snackbars.showSnackbar(hiddenAllText.format(names), actionLabel = undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
-                            app.home.undoHideAll(change, keys)
+                        var undone = false
+                        try {
+                            if (snackbars.showSnackbar(hiddenAllText.format(names), actionLabel = undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                                undone = true
+                                app.home.undoHideAll(change, keys)
+                            }
+                        } finally {
+                            if (!undone) app.home.forgetHide(change)
                         }
                     }
                 }
@@ -542,7 +548,12 @@ fun HomeScreen(
                 try {
                     if (snackbars.showSnackbar(message, actionLabel = undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
                         undone = true
-                        app.home.undo(removed)
+                        // Back where it was, its page too if it went: shown there
+                        app.home.undo(removed)?.let { page ->
+                            val applied = app.home.layout.value
+                            snapshotFlow { layout }.first { it === applied }
+                            if (pager.currentPage != page) pager.animateScrollToPage(page)
+                        }
                     }
                 } finally {
                     // A widget's id goes once Undo has passed (SPEC §11.6), also when the screen went with the snackbar
@@ -873,6 +884,28 @@ fun HomeScreen(
     }
 
     fun current(id: Long) = grid?.pages?.getOrNull(pager.currentPage)?.items?.firstOrNull { it.item.id == id }
+
+    // A page left empty goes (SPEC §4.1; the owner, 9 Dec 2026: also after Remove, Hide or an uninstall, not only
+    // after a drag, at once – Undo brings it back) once nothing is held: the page shown, emptied, glides to the one
+    // before it first; the one shown stays in view when pages before it go
+    val emptyPages = remember(grid) { grid?.pages?.indices?.filter { it > 0 && grid.pages[it].items.isEmpty() }.orEmpty() }
+    val settling = drag.settle != null
+    LaunchedEffect(emptyPages, drag.active, settling) {
+        if (emptyPages.isEmpty() || drag.active || settling) return@LaunchedEffect
+        val shown = pager.currentPage
+        if (shown in emptyPages) {
+            val before = (shown - 1 downTo 0).first { it !in emptyPages }
+            pager.animateScrollToPage(before)
+        }
+        val now = pager.currentPage
+        val target = now - emptyPages.count { it < now }
+        val applied = app.home.layout.value
+        app.home.dropEmptyPages()
+        if (target != now) {
+            snapshotFlow { layout }.first { it !== applied }
+            pager.scrollToPage(target)
+        }
+    }
 
     // Where an icon stands in a cell (centered with its gap and label) and in a dock slot, in the window
     fun cellIcon(x: Int, y: Int, scale: Float): Offset {

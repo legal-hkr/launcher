@@ -47,8 +47,14 @@ fun rememberHideApp(snackbars: SnackbarHostState): (AppEntry) -> Unit {
         val change = app.home.hide(packageName, profile) ?: return
         scope.launch {
             snackbars.currentSnackbarData?.dismiss()
-            if (snackbars.showSnackbar(hiddenText.format(entry.label), actionLabel = undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
-                app.home.undoHide(change, packageName, profile)
+            var undone = false
+            try {
+                if (snackbars.showSnackbar(hiddenText.format(entry.label), actionLabel = undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                    undone = true
+                    app.home.undoHide(change, packageName, profile)
+                }
+            } finally {
+                if (!undone) app.home.forgetHide(change)
             }
         }
     }
