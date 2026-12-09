@@ -14,10 +14,15 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import sh.hnet.launcher.Preferences
 import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.widgets.Span
+import sh.hnet.launcher.widgets.WidgetOutcome
+import sh.hnet.launcher.widgets.WidgetProvider
+import sh.hnet.launcher.widgets.Widgets
 import sh.hnet.launcher.apps.DefaultApps
 import sh.hnet.launcher.apps.AppKey
 import sh.hnet.launcher.apps.AppRepository
@@ -36,6 +41,7 @@ class HomeModel(
     private val scope: CoroutineScope,
     private val apps: AppRepository,
     private val preferences: Preferences,
+    private val widgets: Widgets,
 ) {
     private val store = LayoutStore(File(context.filesDir, "layout.json"), scope)
     private val _layout = MutableStateFlow<Layout?>(null)
@@ -68,7 +74,8 @@ class HomeModel(
                     starting(list.of(Profile.MAIN))
                 }
             }
-            set(layout)
+            // The host's unused ids go only beside a layout that was read: a broken file kept aside may still hold them
+            set(withWidgetsCleaned(layout, deleteUnused = read is LayoutRead.Found))
             for (event in events) {
                 try {
                     onPackage(event)
@@ -108,6 +115,8 @@ class HomeModel(
             val grid = LayoutOps.grid(current) ?: return@launch
             val fresh = startingFrom(defaults, apps.apps.value.of(Profile.MAIN), grid.columns, grid.rows, current.nextId)
             set(fresh.copy(drawerFolders = current.drawerFolders))
+            // The widgets went with the pages (SPEC §15.2): their ids too
+            LayoutOps.widgets(current).mapNotNull { it.appWidgetId }.forEach(widgets::delete)
         }
     }
 
@@ -124,10 +133,10 @@ class HomeModel(
      * A dragged [item] (null: [app] from the drawer, a new item) dropped on [page] at [landing] (SPEC §7.2); the
      * index of that page afterwards (empty pages before it may have gone).
      */
-    fun dropOnPage(item: Item?, app: AppKey?, page: Int, landing: Landing.Place): Pair<Int, Long>? {
+    fun dropOnPage(item: Item?, app: AppKey?, page: Int, landing: Landing.Place, span: Span = Span(1, 1)): Pair<Int, Long>? {
         val current = _layout.value?.takeIf { it.grids[Layout.COMPACT] != null } ?: return null
         val (layout, dropped) = itemFor(current, item, app) ?: return null
-        val result = LayoutOps.dropOnPage(layout, dropped, item?.id, page, landing)
+        val result = LayoutOps.dropOnPage(layout, dropped, item?.id, page, landing, span.x, span.y)
         set(result.layout)
         return result.pageAfter(page) to dropped.id
     }
@@ -234,10 +243,80 @@ class HomeModel(
         return removed
     }
 
+    /**
+     * A widget of [provider] at [span] in the first place that fits (SPEC §11.1 tap), a new page when none; not
+     * ready until its adding ends ([widgetAdded]). Its item id, its widget id and the page, or null without a layout.
+     */
+    fun addWidget(provider: WidgetProvider, span: Span): Triple<Long, Int, Int>? {
+        val current = _layout.value?.takeIf { it.grids[Layout.COMPACT] != null } ?: return null
+        val (counted, id) = LayoutOps.newId(current)
+        val appWidgetId = widgets.allocate()
+        val item = WidgetItem(id, appWidgetId, provider.component.flattenToString(), provider.profile, ready = false)
+        val (layout, cell) = LayoutOps.addToFirstFree(counted, item, w = span.x, h = span.y)
+        set(layout)
+        return Triple(id, appWidgetId, cell.page)
+    }
+
+    /** The adding of widget [itemId] ended (SPEC §11.2–11.3): it shows, or it goes with its id and its cells are free. */
+    fun widgetAdded(itemId: Long, appWidgetId: Int, outcome: WidgetOutcome) {
+        scope.launch(Dispatchers.Main) {
+            // After a process death the adding may end before the layout is read again
+            val current = layout.filterNotNull().first()
+            pendingAdds -= itemId
+            val there = LayoutOps.placed(current, itemId)?.item is WidgetItem
+            if (outcome == WidgetOutcome.ADDED && there) {
+                set(LayoutOps.widgetReady(current, itemId))
+                preferences.setWidgetBound()
+                return@launch
+            }
+            // Refused, cancelled, or its place gone meanwhile (Reset layout): no widget, its id deleted, an extra page
+            // made for it gone too
+            if (there) {
+                val removed = LayoutOps.remove(current, itemId).first
+                val grid = LayoutOps.grid(removed)
+                set(if (grid != null) removed.copy(grids = removed.grids + (Layout.COMPACT to LayoutOps.dropEmptyPages(grid))) else removed)
+            }
+            widgets.delete(appWidgetId)
+            if (outcome != WidgetOutcome.ADDED) widgets.report(outcome)
+        }
+    }
+
+    /** Widgets being added by [sh.hnet.launcher.widgets.WidgetSetupActivity]: spared when the layout is read again. */
+    private val pendingAdds = mutableSetOf<Long>()
+
+    /** The setup activity runs for [itemId] (also when it came back in a new process). */
+    fun addingWidget(itemId: Long) {
+        pendingAdds += itemId
+    }
+
+    /** A removed widget's id goes once its Undo has passed (LOGIKA §13.3), unless it came back meanwhile. */
+    fun forgetRemoved(removed: Removed) {
+        val widget = removed.item as? WidgetItem ?: return
+        val back = _layout.value?.let { layout -> LayoutOps.widgets(layout).any { it.id == widget.id } } == true
+        if (!back) widget.appWidgetId?.let(widgets::delete)
+    }
+
+    /**
+     * The read layout without widgets whose adding a dead launcher left unfinished, and the host without ids no
+     * widget uses (LOGIKA §16).
+     */
+    private fun withWidgetsCleaned(layout: Layout, deleteUnused: Boolean): Layout {
+        val drafts = LayoutOps.widgets(layout).filter { !it.ready && it.id !in pendingAdds }
+        val cleaned = if (drafts.isEmpty()) layout else LayoutOps.removeWhere(layout) { item -> drafts.any { it.id == item.id } }
+        if (deleteUnused) {
+            widgets.deleteUnused(LayoutOps.widgets(cleaned).mapNotNull { it.appWidgetId }.toSet())
+        } else {
+            drafts.mapNotNull { it.appWidgetId }.forEach(widgets::delete)
+        }
+        return cleaned
+    }
+
     /** Puts [removed] back, unless its app was uninstalled meanwhile (it would hold a cell without an icon). */
     fun undo(removed: Removed) {
         val item = removed.item
         if (item is AppItem && apps.apps.value.find(item.app) == null) return
+        // A widget whose app went meanwhile would only show its failed frame
+        if (item is WidgetItem && item.appWidgetId?.let(widgets::info) == null) return
         // A folder whose apps were uninstalled meanwhile comes back without them (dissolved when one is left)
         _layout.value?.let { set(withoutMissingActivities(LayoutOps.undo(it, removed), null)) }
     }
@@ -279,7 +358,7 @@ class HomeModel(
                 is AppItem -> packages += item.app.packageName to item.app.profile
                 is ShortcutItem -> packages += item.shortcut.packageName to item.shortcut.profile
                 is FolderItem -> item.items.forEach(::collect)
-                is WidgetItem -> Unit
+                is WidgetItem -> packages += item.packageName to item.profile
             }
         }
         layout.dock.forEach(::collect)

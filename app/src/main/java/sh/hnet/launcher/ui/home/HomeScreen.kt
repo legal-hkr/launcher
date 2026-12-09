@@ -11,6 +11,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,6 +34,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -117,6 +119,11 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import sh.hnet.launcher.LauncherApplication
+import androidx.compose.runtime.saveable.rememberSaveable
+import sh.hnet.launcher.layout.WidgetItem
+import sh.hnet.launcher.widgets.Widgets
+import sh.hnet.launcher.widgets.WidgetSetupActivity
+import sh.hnet.launcher.widgets.WidgetOutcome
 import sh.hnet.launcher.IconSize
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
@@ -271,6 +278,8 @@ fun HomeScreen(
         label = "pages",
     )
     val shrink = ((1f - pageScale) / (1f - SPRING_SCALE)).coerceIn(0f, 1f)
+    // A lifted widget takes the scale the pages are going to (as Launcher3): its picture matches the cells under it
+    SideEffect { drag.pageScale = if (editing) EDIT_SCALE else SPRING_SCALE }
     // As Launcher3: a drag on the home screen brings an empty page past the last one at once, peeking at the side; it
     // goes again after the drag unless something was dropped on it
     LaunchedEffect(springLoaded) { if (springLoaded && !editing) extraPage = true }
@@ -419,18 +428,27 @@ fun HomeScreen(
     // Remove acts at once; Undo in the snackbar puts it back (SPEC §7.2)
     val folderRemovedText = stringResource(R.string.msg_folder_removed)
     val folderRemovedUnnamed = stringResource(R.string.msg_folder_removed_unnamed)
+    val widgetRemovedText = stringResource(R.string.msg_widget_removed)
     val removedFromHome: (Long, String) -> Unit = { id, label ->
         app.home.remove(id)?.let { removed ->
-            // A folder's own message: its apps stay in the drawer (SPEC §8.2)
+            // A folder's own message: its apps stay in the drawer (SPEC §8.2); a widget's (SPEC §11.6)
             val message = when {
+                removed.item is WidgetItem -> widgetRemovedText.format(label)
                 removed.item !is FolderItem -> removedText.format(label)
                 label.isEmpty() -> folderRemovedUnnamed
                 else -> folderRemovedText.format(label)
             }
             scope.launch {
                 snackbars.currentSnackbarData?.dismiss()
-                if (snackbars.showSnackbar(message, actionLabel = undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
-                    app.home.undo(removed)
+                var undone = false
+                try {
+                    if (snackbars.showSnackbar(message, actionLabel = undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                        undone = true
+                        app.home.undo(removed)
+                    }
+                } finally {
+                    // A widget's id goes once Undo has passed (SPEC §11.6), also when the screen went with the snackbar
+                    if (!undone) app.home.forgetRemoved(removed)
                 }
             }
         }
@@ -443,6 +461,18 @@ fun HomeScreen(
             context.startActivity(Intent(Intent.ACTION_SET_WALLPAPER))
         } catch (e: ActivityNotFoundException) {
             failed(couldNotWallpaper, e)
+        }
+    }
+    // The widget picker (SPEC §11.1), from the empty-space menu and edit mode
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    val widgetNotAdded = stringResource(R.string.msg_widget_not_added)
+    LaunchedEffect(Unit) {
+        // A refused permission leaves no widget, its cells free again (SPEC §11.3); a cancelled one says nothing
+        app.widgets.outcomes.collect { outcome ->
+            if (outcome == WidgetOutcome.REFUSED) {
+                snackbars.currentSnackbarData?.dismiss()
+                snackbars.showSnackbar(widgetNotAdded, duration = SnackbarDuration.Short)
+            }
         }
     }
     val layoutUnreadable = stringResource(R.string.error_layout_unreadable)
@@ -560,9 +590,10 @@ fun HomeScreen(
         }
         val dockItems = layout?.dock.orEmpty()
         // A folder is never put into another (SPEC §8.3); an app or a shortcut may join an icon or a folder
-        val merges = dragged.homeItem !is FolderItem
+        val merges = dragged.homeItem !is FolderItem && dragged.homeItem !is WidgetItem
         val mergeRadius = geometry.iconPx * MERGE_RADIUS
-        if (!editing && geometry.dock.inflate(DOCK_SLACK_PX).contains(finger)) {
+        // A widget never goes into the dock
+        if (!editing && dragged.homeItem !is WidgetItem && geometry.dock.inflate(DOCK_SLACK_PX).contains(finger)) {
             val others = dockItems.filter { it.id != dragged.homeItem?.id }
             if (merges && others.isNotEmpty()) {
                 // The middle of a dock icon as the dock draws it now (with the gap, if open): a folder there, also in a
@@ -586,13 +617,27 @@ fun HomeScreen(
         }
         val area = geometry.grid
         val current = grid ?: return DropTarget.None
-        if (finger.y < area.top || finger.y > area.bottom) return DropTarget.None
+        // A widget is placed by its picture, wherever the finger holds it (a corner, an edge): its middle must be over
+        // the grid; an icon by the finger
+        val snapshot = dragged.snapshot
+        val corner = finger - dragged.grab * drag.liftScale
+        val point = if (snapshot != null) corner + Offset(snapshot.width.toFloat(), snapshot.height.toFloat()) * (drag.liftScale / 2f) else finger
+        if (point.y < area.top || point.y > area.bottom) return DropTarget.None
         // Beside the shrunk page, over a neighbor's edge, or at the screen's edge: the page turns
         if ((finger.x < area.left || finger.x < edgePx) && pager.currentPage > 0) return DropTarget.Edge(-1)
         if ((finger.x > area.right || finger.x > windowInfo.containerSize.width - edgePx) && pager.currentPage <= current.pages.size - 1) return DropTarget.Edge(1)
-        if (finger.x < area.left || finger.x > area.right) return DropTarget.None
-        val x = ((finger.x - area.left) / (area.width / current.columns)).toInt().coerceIn(0, current.columns - 1)
-        val y = ((finger.y - area.top) / (area.height / current.rows)).toInt().coerceIn(0, current.rows - 1)
+        if (point.x < area.left || point.x > area.right) return DropTarget.None
+        val span = dragged.span
+        val (x, y) = if (snapshot == null && span.x == 1 && span.y == 1) {
+            ((finger.x - area.left) / (area.width / current.columns)).toInt().coerceIn(0, current.columns - 1) to
+                ((finger.y - area.top) / (area.height / current.rows)).toInt().coerceIn(0, current.rows - 1)
+        } else {
+            // A widget lands by its top left corner (where the picture's corner is, to the nearest cell), all of it in the grid
+            val cellWidth = area.width / current.columns
+            val cellHeight = area.height / current.rows
+            ((corner.x - area.left + cellWidth / 2) / cellWidth).toInt().coerceIn(0, (current.columns - span.x).coerceAtLeast(0)) to
+                ((corner.y - area.top + cellHeight / 2) / cellHeight).toInt().coerceIn(0, (current.rows - span.y).coerceAtLeast(0))
+        }
         if (merges) {
             // The middle of an icon or a folder on the page (SPEC §8.1): a folder there
             val under = current.pages.getOrNull(pager.currentPage)?.items?.firstOrNull { it.covers(x, y) && it.item.id != dragged.homeItem?.id }
@@ -613,7 +658,7 @@ fun HomeScreen(
         if (previous != null && previous.page == pager.currentPage && previous.x == x && previous.y == y) return previous
         // A free cell is the landing at once (nothing has to move); a taken one waits for the rest (LOGIKA §11.5)
         val page = pager.currentPage
-        val free = gridFor(page)?.let { LayoutOps.fits(LayoutOps.occupancy(it, page, dragged.homeItem?.id), x, y, 1, 1) } == true
+        val free = gridFor(page)?.let { LayoutOps.fits(LayoutOps.occupancy(it, page, dragged.homeItem?.id), x, y, span.x, span.y) } == true
         return DropTarget.Cell(page, x, y, if (free) Landing.Place(sh.hnet.launcher.layout.Cell(page, x, y)) else null)
     }
     // A rest of 150 ms on a cell decides where the item lands; passing over cells moves nothing (LOGIKA §11.5)
@@ -622,7 +667,7 @@ fun HomeScreen(
         val cell = restingOn ?: return@LaunchedEffect
         delay(REST_MS)
         val pageGrid = gridFor(cell.page) ?: return@LaunchedEffect
-        if (drag.target == cell) drag.target = cell.copy(landing = GridSolver.land(pageGrid, cell.page, 1, 1, cell.x, cell.y, drag.drag?.item?.id))
+        if (drag.target == cell) drag.target = cell.copy(landing = GridSolver.land(pageGrid, cell.page, drag.drag?.span?.x ?: 1, drag.drag?.span?.y ?: 1, cell.x, cell.y, drag.drag?.homeItem?.id))
     }
     // A rest of 150 ms on an icon's middle makes it a folder target (LOGIKA §12.2): crossing icons makes no folders
     val mergingOn = drag.target.takeIf { (it is DropTarget.Merge && !it.ready) || (it is DropTarget.DrawerMerge && !it.ready) }
@@ -682,6 +727,18 @@ fun HomeScreen(
         val content = (geometry.iconPx + geometry.gapPx + geometry.labelPx) * scale
         return Offset(area.left + width * x + (width - icon) / 2, area.top + height * y + (height - content) / 2)
     }
+    // Where a widget's picture stands in its cells: their top left and the padding (SPEC §11.4)
+    fun cellWidget(x: Int, y: Int, scale: Float): Offset {
+        val box = geometry.page
+        val padding = with(density) { 12.dp.toPx() } * scale
+        val pageWidth = box.width * scale
+        val left = box.center.x - pageWidth / 2 + padding
+        val top = box.bottom - box.height * scale
+        val width = (pageWidth - 2 * padding) / (grid?.columns ?: 1)
+        val height = box.height * scale / (grid?.rows ?: 1)
+        val inset = with(density) { Widgets.PADDING_DP.dp.toPx() } * scale
+        return Offset(left + width * x + inset, top + height * y + inset)
+    }
     fun dockIcon(index: Int, count: Int): Offset {
         val area = geometry.dock
         val slot = area.width / count.coerceAtLeast(1)
@@ -691,7 +748,7 @@ fun HomeScreen(
         val dragged = drag.drag ?: return@end null
         val from = drag.finger - dragged.grab * drag.liftScale
         val pageScale = if (editing) EDIT_SCALE else 1f
-        fun settle(to: Offset?, toScale: Float, hidden: Long?) = Settle(dragged.entry, dragged.previews, from, drag.liftScale, to, toScale, hidden)
+        fun settle(to: Offset?, toScale: Float, hidden: Long?) = Settle(dragged.entry, dragged.previews, from, drag.liftScale, to, toScale, hidden, dragged.snapshot)
         // Back to where it was, when that is in view; otherwise it fades where it is
         fun back(): Settle {
             val visible = dragged.origin != null && when (dragged.source) {
@@ -725,7 +782,7 @@ fun HomeScreen(
             }
             is DropTarget.Button -> when (target.button) {
                 TargetButton.REMOVE -> {
-                    dragged.homeItem?.let { removedFromHome(it.id, dragged.entry?.label ?: (it as? FolderItem)?.name.orEmpty()) }
+                    dragged.homeItem?.let { removedFromHome(it.id, dragged.label ?: dragged.entry?.label ?: (it as? FolderItem)?.name.orEmpty()) }
                     settle(null, drag.liftScale, null)
                 }
                 TargetButton.INFO -> {
@@ -739,14 +796,15 @@ fun HomeScreen(
             }
             is DropTarget.Cell -> {
                 // Dropped before the rest decided: decided now
-                val landing = target.landing ?: gridFor(target.page)?.let { GridSolver.land(it, target.page, 1, 1, target.x, target.y, dragged.homeItem?.id) }
-                val result = (landing as? Landing.Place)?.let { app.home.dropOnPage(dragged.homeItem, dragged.entry?.key, target.page, it) }
+                val landing = target.landing ?: gridFor(target.page)?.let { GridSolver.land(it, target.page, dragged.span.x, dragged.span.y, target.x, target.y, dragged.homeItem?.id) }
+                val result = (landing as? Landing.Place)?.let { app.home.dropOnPage(dragged.homeItem, dragged.entry?.key, target.page, it, dragged.span) }
                 if (landing is Landing.Place && result != null) {
                     // A drop on the page past the last one makes it real: it stays until the screen shows that layout
                     if (target.page >= (grid?.pages?.size ?: 0)) extraUntil = app.home.layout.value
                     // The page the item landed on stays in view though empty pages before it went
                     showPageOnceApplied(result.first)
-                    settle(cellIcon(landing.cell.x, landing.cell.y, pageScale), pageScale, result.second)
+                    val to = if (dragged.snapshot != null) cellWidget(landing.cell.x, landing.cell.y, pageScale) else cellIcon(landing.cell.x, landing.cell.y, pageScale)
+                    settle(to, pageScale, result.second)
                 } else {
                     back()
                 }
@@ -930,6 +988,7 @@ fun HomeScreen(
                             apps = { appList.find(it) },
                             onOpen = { entry, bounds -> openApp(entry, bounds, false) },
                             onOpenFolder = { folder, bounds -> openFolderAt(folder, bounds, docked = false) },
+                            onWidgets = { pickerOpen = true },
                             onWallpaper = openWallpaper,
                             onEdit = { editing = true },
                             onSettings = onOpenSettings,
@@ -948,7 +1007,7 @@ fun HomeScreen(
                     Spacer(Modifier.height(24.dp))
                     if (editing) {
                         // Edit mode's row (SPEC §7.1); Widgets joins it with stage 3
-                        EditButtons(onWallpaper = openWallpaper, onSettings = onOpenSettings, height = bottomRow + if (searchFieldOn) 24.dp + 56.dp else 0.dp)
+                        EditButtons(onWidgets = { pickerOpen = true }, onWallpaper = openWallpaper, onSettings = onOpenSettings, height = bottomRow + if (searchFieldOn) 24.dp + 56.dp else 0.dp)
                     } else {
                         Box(Modifier.height(bottomRow), contentAlignment = Alignment.Center) {
                             Dock(
@@ -1063,6 +1122,27 @@ fun HomeScreen(
         }
         DraggedIcon(drag, iconSize)
 
+        if (pickerOpen && grid != null) {
+            // The cells at full size, in dp: the widgets' sizes in cells and what the providers are told
+            val cellWidth = (geometry.page.width / density.density - 24f) / grid.columns
+            val cellHeight = geometry.page.height / density.density / grid.rows
+            WidgetPicker(
+                cellWidth = cellWidth,
+                cellHeight = cellHeight,
+                columns = grid.columns,
+                rows = grid.rows,
+                onAdd = { provider, span ->
+                    pickerOpen = false
+                    app.home.addWidget(provider, span)?.let { (itemId, appWidgetId, page) ->
+                        showPageOnceApplied(page)
+                        val options = app.widgets.sizeOptions(span, cellWidth, cellHeight)
+                        context.startActivity(WidgetSetupActivity.intent(context, itemId, appWidgetId, provider, options))
+                    }
+                },
+                onDismiss = { pickerOpen = false },
+            )
+        }
+
         // Measured, so the drawer's main action (Pause, Resume) rises above a showing snackbar (as the family's)
         SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().onSizeChanged { snackbarHeight = with(density) { it.height.toDp() } }) { data ->
             Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
@@ -1073,11 +1153,18 @@ fun HomeScreen(
 
 /** Edit mode's buttons (SPEC §7.1): full pills of equal width, 56 dp, 8 dp apart, where the dock and the field stand. */
 @Composable
-private fun EditButtons(onWallpaper: () -> Unit, onSettings: () -> Unit, height: Dp) {
+private fun EditButtons(onWidgets: () -> Unit, onWallpaper: () -> Unit, onSettings: () -> Unit, height: Dp) {
     Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomCenter) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((label, icon, action) in listOf(Triple(R.string.menu_wallpaper, R.drawable.ic_wallpaper, onWallpaper), Triple(R.string.title_settings, R.drawable.ic_settings, onSettings))) {
-                FilledTonalButton(onClick = action, modifier = Modifier.weight(1f).height(56.dp)) {
+            // SPEC §7.1: Widgets, Wallpaper, Settings
+            val buttons = listOf(
+                Triple(R.string.menu_widgets, R.drawable.ic_widgets, onWidgets),
+                Triple(R.string.menu_wallpaper, R.drawable.ic_wallpaper, onWallpaper),
+                Triple(R.string.title_settings, R.drawable.ic_settings, onSettings),
+            )
+            for ((label, icon, action) in buttons) {
+                // Three in a row: less side padding than M3's 24 dp, so "Ustawienia" fits a narrow phone
+                FilledTonalButton(onClick = action, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.weight(1f).height(56.dp)) {
                     Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.width(ButtonDefaults.IconSpacing))
                     Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis)

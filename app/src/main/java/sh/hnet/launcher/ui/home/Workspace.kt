@@ -74,6 +74,8 @@ import sh.hnet.launcher.apps.AppKey
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.layout.AppItem
 import sh.hnet.launcher.layout.FolderItem
+import sh.hnet.launcher.widgets.Span
+import sh.hnet.launcher.layout.WidgetItem
 import sh.hnet.launcher.layout.Grid
 import sh.hnet.launcher.layout.Item
 import sh.hnet.launcher.layout.Landing
@@ -203,6 +205,7 @@ fun Pages(
     apps: (AppKey) -> AppEntry?,
     onOpen: (AppEntry, Rect) -> Unit,
     onOpenFolder: (FolderItem, Rect) -> Unit,
+    onWidgets: () -> Unit,
     onWallpaper: () -> Unit,
     onEdit: () -> Unit,
     onSettings: () -> Unit,
@@ -244,7 +247,7 @@ fun Pages(
                 // The page after the last one (edit mode, or a drag past the last page): a drop here makes it
                 Icon(painterResource(R.drawable.ic_add), contentDescription = null, tint = wallpaper.color, modifier = Modifier.align(Alignment.Center).size(48.dp))
             }
-            PageCells(grid, index, page, iconSize, editing, geometry, current = index == pager.currentPage, apps, onOpen, onOpenFolder, onWallpaper, onEdit, onSettings)
+            PageCells(grid, index, page, iconSize, editing, geometry, current = index == pager.currentPage, apps, onOpen, onOpenFolder, onWidgets, onWallpaper, onEdit, onSettings)
         }
     }
 }
@@ -261,6 +264,7 @@ private fun PageCells(
     apps: (AppKey) -> AppEntry?,
     onOpen: (AppEntry, Rect) -> Unit,
     onOpenFolder: (FolderItem, Rect) -> Unit,
+    onWidgets: () -> Unit,
     onWallpaper: () -> Unit,
     onEdit: () -> Unit,
     onSettings: () -> Unit,
@@ -275,12 +279,15 @@ private fun PageCells(
             .fillMaxSize()
             .padding(horizontal = 12.dp)
             .onGloballyPositioned { if (current) geometry.grid = it.boundsInWindow() }
-            .pointerInput(editing) {
+            .pointerInput(editing, page) {
                 detectTapGestures(
                     // In edit mode a tap on the page does nothing (a tap beside it leaves edit mode)
                     onTap = {},
                     onLongPress = {
-                        if (!editing) {
+                        // Only on empty space: a widget's own long press (which leaves the touch to it) isn't one
+                        val cellX = (it.x / (size.width / grid.columns.toFloat())).toInt()
+                        val cellY = (it.y / (size.height / grid.rows.toFloat())).toInt()
+                        if (!editing && page.items.none { placed -> placed.covers(cellX, cellY) }) {
                             menuAt = it
                             menu = true
                         }
@@ -298,10 +305,12 @@ private fun PageCells(
             val x = landing?.cell?.x ?: target.x
             val y = landing?.cell?.y ?: target.y
             val color = if (noRoom) MaterialTheme.colorScheme.error else wallpaper.color
+            // As large as what is dragged (a widget's cells)
+            val span = drag.drag?.span
             Box(
                 Modifier
                     .offset(cellWidth * x, cellHeight * y)
-                    .size(cellWidth, cellHeight)
+                    .size(cellWidth * (span?.x ?: 1), cellHeight * (span?.y ?: 1))
                     .padding(4.dp)
                     .border(2.dp, color, RoundedCornerShape(20.dp)),
             )
@@ -324,15 +333,20 @@ private fun PageCells(
                         .graphicsLayer { alpha = if (hidden) 0f else 1f },
                     contentAlignment = Alignment.Center,
                 ) {
-                    // The label is the cell's width less 8 dp (SPEC §4.3); without labels the icon stands alone in the middle
-                    val labelWidth = if (LocalLabelLines.current > 0) cellWidth - 8.dp else null
-                    HomeItem(placed.item, DragSource.PAGE, index, iconSize, labelWidth, editing, apps, onOpen, onOpenFolder)
+                    val item = placed.item
+                    if (item is WidgetItem) {
+                        HomeWidget(item, index, cellWidth * placed.spanX, cellHeight * placed.spanY, Span(placed.spanX, placed.spanY), editing, apps)
+                    } else {
+                        // The label is the cell's width less 8 dp (SPEC §4.3); without labels the icon stands alone in the middle
+                        val labelWidth = if (LocalLabelLines.current > 0) cellWidth - 8.dp else null
+                        HomeItem(item, DragSource.PAGE, index, iconSize, labelWidth, editing, apps, onOpen, onOpenFolder)
+                    }
                 }
             }
         }
         if (menu) {
             Box(Modifier.offset { menuAt.round() }.size(1.dp)) {
-                EmptySpaceMenu(onDismiss = { menu = false }, onWallpaper = onWallpaper, onEdit = onEdit, onSettings = onSettings)
+                EmptySpaceMenu(onDismiss = { menu = false }, onWidgets = onWidgets, onWallpaper = onWallpaper, onEdit = onEdit, onSettings = onSettings)
             }
         }
     }
@@ -636,25 +650,28 @@ fun PageIndicator(count: Int, current: Int, modifier: Modifier = Modifier) {
 
 /** The menu of a long press on an empty place (SPEC §7.3): Wallpaper; Edit home screen; Settings. Widgets come with stage 3. */
 @Composable
-private fun EmptySpaceMenu(onDismiss: () -> Unit, onWallpaper: () -> Unit, onEdit: () -> Unit, onSettings: () -> Unit) {
+private fun EmptySpaceMenu(onDismiss: () -> Unit, onWidgets: () -> Unit, onWallpaper: () -> Unit, onEdit: () -> Unit, onSettings: () -> Unit) {
+    // SPEC §7.3: Widgets and Wallpaper; Edit home screen; Settings
     val groups = listOf(
-        Triple(R.string.menu_wallpaper, R.drawable.ic_wallpaper, onWallpaper),
-        Triple(R.string.menu_edit_home, R.drawable.ic_edit, onEdit),
-        Triple(R.string.title_settings, R.drawable.ic_settings, onSettings),
+        listOf(Triple(R.string.menu_widgets, R.drawable.ic_widgets, onWidgets), Triple(R.string.menu_wallpaper, R.drawable.ic_wallpaper, onWallpaper)),
+        listOf(Triple(R.string.menu_edit_home, R.drawable.ic_edit, onEdit)),
+        listOf(Triple(R.string.title_settings, R.drawable.ic_settings, onSettings)),
     )
     DropdownMenuPopup(expanded = true, onDismissRequest = onDismiss) {
-        groups.forEachIndexed { index, (label, icon, action) ->
+        groups.forEachIndexed { index, items ->
             if (index > 0) Spacer(Modifier.height(MenuDefaults.GroupSpacing))
             DropdownMenuGroup(shapes = MenuDefaults.groupShape(index, groups.size)) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(label)) },
-                    leadingIcon = { Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp)) },
-                    shape = MenuDefaults.itemShape(0, 1).shape,
-                    onClick = {
-                        onDismiss()
-                        action()
-                    },
-                )
+                items.forEachIndexed { position, (label, icon, action) ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(label)) },
+                        leadingIcon = { Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(24.dp)) },
+                        shape = MenuDefaults.itemShape(position, items.size).shape,
+                        onClick = {
+                            onDismiss()
+                            action()
+                        },
+                    )
+                }
             }
         }
     }

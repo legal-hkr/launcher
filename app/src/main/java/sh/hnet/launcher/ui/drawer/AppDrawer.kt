@@ -432,7 +432,7 @@ private fun ProfileSwitch(profile: Profile, onChoose: (Profile) -> Unit, modifie
 /** The sheet's field (SPEC §9.3): M3's search input one level above the sheet (`surfaceContainerHighest`), full radius; Clear once something is typed. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchField(query: TextFieldState, hint: String, onSearch: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SearchField(query: TextFieldState, hint: String, onSearch: () -> Unit, modifier: Modifier = Modifier) {
     // The field alone, without M3's expanding search bar: the sheet itself is the expanded view
     val barState = rememberSearchBarState()
     Surface(

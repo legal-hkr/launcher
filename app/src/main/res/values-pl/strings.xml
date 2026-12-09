@@ -153,4 +153,19 @@
     <string name="label_shape_pixel_circle">Pikselowy</string>
     <string name="label_shape_square">Kwadrat</string>
     <string name="label_shape_slanted">Skośny</string>
+    <string name="menu_widgets">Widżety</string>
+    <string name="title_widgets">Widżety</string>
+    <string name="hint_search_widgets">Szukaj widżetów</string>
+    <string name="desc_widget_bind_note">Android pyta o zgodę przy pierwszym widżecie każdej aplikacji. Po zaznaczeniu „Zawsze zezwalaj” przestaje pytać.</string>
+    <plurals name="plural_widgets">
+        <item quantity="one">%d widżet</item>
+        <item quantity="few">%d widżety</item>
+        <item quantity="many">%d widżetów</item>
+        <item quantity="other">%d widżetu</item>
+    </plurals>
+    <string name="label_widget_size">%1$d × %2$d</string>
+    <string name="msg_widget_not_added">Nie dodano widżetu: brak zgody Androida</string>
+    <string name="msg_widget_failed">Nie udało się wyświetlić widżetu aplikacji %1$s.</string>
+    <string name="msg_tap_to_reload">Dotknij, aby wczytać ponownie.</string>
+    <string name="msg_widget_removed">Usunięto widżet: %1$s</string>
 </resources>

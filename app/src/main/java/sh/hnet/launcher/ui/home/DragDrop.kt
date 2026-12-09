@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -62,6 +63,9 @@ import androidx.compose.material3.toShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import sh.hnet.launcher.ui.components.iconShapePolygon
 import sh.hnet.launcher.apps.Profile
+import sh.hnet.launcher.widgets.Span
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.staticCompositionLocalOf
 import sh.hnet.launcher.layout.Item
 import sh.hnet.launcher.layout.Landing
@@ -90,6 +94,11 @@ class Drag(
     val drawerFolder: Profile? = null,
     /** From the drawer's list itself (not the recent row or results): it may make drawer folders (SPEC §6.7). */
     val listed: Boolean = false,
+    /** A widget: its picture as it was taken (drawn instead of an icon) and its size in cells. */
+    val snapshot: ImageBitmap? = null,
+    val span: Span = Span(1, 1),
+    /** The name for Remove's snackbar when it isn't the app's or the folder's (a widget's). */
+    val label: String? = null,
 ) {
     /** The item as the home screen knows it: none for an app from a drawer folder (dropped there, it is a new item). */
     val homeItem: Item? get() = item.takeIf { drawerFolder == null }
@@ -100,7 +109,16 @@ class Drag(
  * or fading out where it is when [to] is null (dropped on a target, or its place out of view). [hidden] is the item
  * shown at its place only once the icon has arrived.
  */
-class Settle(val entry: AppEntry?, val previews: List<AppEntry>, val from: Offset, val fromScale: Float, val to: Offset?, val toScale: Float, val hidden: Long?)
+class Settle(
+    val entry: AppEntry?,
+    val previews: List<AppEntry>,
+    val from: Offset,
+    val fromScale: Float,
+    val to: Offset?,
+    val toScale: Float,
+    val hidden: Long?,
+    val snapshot: ImageBitmap? = null,
+)
 
 /** The drop targets at the top of the screen (SPEC §7.2). */
 enum class TargetButton(@param:DrawableRes val icon: Int, val label: Int) {
@@ -174,6 +192,9 @@ class DragState {
 
     /** The lifted icon's scale as last drawn, where the settling starts. */
     var liftScale = 1f
+
+    /** The scale the pages take during a drag (spring-loaded or edit mode): a lifted widget's picture follows it. */
+    var pageScale by mutableFloatStateOf(1f)
 
     val active: Boolean get() = drag != null
 
@@ -341,7 +362,9 @@ private fun LiftedIcon(state: DragState, drag: Drag, iconSize: Dp) {
     val iconPx = with(LocalDensity.current) { iconSize.toPx() }
     val overButton = state.target is DropTarget.Button
     val scale = remember { Animatable(drag.startScale) }
-    val target = if (overButton) with(LocalDensity.current) { 50.dp.toPx() } / iconPx else LIFTED
+    // Over a target it shrinks to 50 dp (a widget by its width); lifted, an icon grows more than a widget
+    val width = drag.snapshot?.width?.toFloat() ?: iconPx
+    val target = if (overButton) with(LocalDensity.current) { 50.dp.toPx() } / width else if (drag.snapshot != null) WIDGET_LIFTED * state.pageScale else LIFTED
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     LaunchedEffect(target) { scale.animateTo(target, spec) }
     Box(
@@ -355,17 +378,26 @@ private fun LiftedIcon(state: DragState, drag: Drag, iconSize: Dp) {
             scaleX = s
             scaleY = s
             transformOrigin = TransformOrigin(0f, 0f)
-            shadowElevation = 6.dp.toPx()
+            // A widget gets no shadow: a provider without a background of its own would show the shadow's outline
+            // around nothing, a see-through pane with a rim
+            shadowElevation = if (drag.snapshot != null) 0f else 6.dp.toPx()
             shape = iconShape
         },
     ) {
-        DraggedVisual(drag.entry, drag.previews, iconSize)
+        DraggedVisual(drag.entry, drag.previews, drag.snapshot, iconSize)
     }
 }
 
 @Composable
-private fun DraggedVisual(entry: AppEntry?, previews: List<AppEntry>, iconSize: Dp) {
-    if (entry != null) AppIcon(entry, iconSize) else FolderIcon(previews, iconSize)
+private fun DraggedVisual(entry: AppEntry?, previews: List<AppEntry>, snapshot: ImageBitmap?, iconSize: Dp) {
+    when {
+        snapshot != null -> {
+            val density = LocalDensity.current
+            Image(snapshot, contentDescription = null, modifier = Modifier.size(with(density) { snapshot.width.toDp() }, with(density) { snapshot.height.toDp() }))
+        }
+        entry != null -> AppIcon(entry, iconSize)
+        else -> FolderIcon(previews, iconSize)
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -392,16 +424,19 @@ private fun SettlingIcon(state: DragState, settle: Settle, iconSize: Dp) {
             transformOrigin = TransformOrigin(0f, 0f)
             alpha = if (settle.to == null) (1f - t).coerceIn(0f, 1f) else 1f
             // The shadow sets down with the icon
-            shadowElevation = 6.dp.toPx() * (1f - t).coerceIn(0f, 1f)
+            shadowElevation = if (settle.snapshot != null) 0f else 6.dp.toPx() * (1f - t).coerceIn(0f, 1f)
             shape = iconShape
         },
     ) {
-        DraggedVisual(settle.entry, settle.previews, iconSize)
+        DraggedVisual(settle.entry, settle.previews, settle.snapshot, iconSize)
     }
 }
 
 /** The lifted icon's scale (SPEC §7.2); a held icon grows to it, so a drag starts at the size the icon has. */
 const val LIFTED = 1.1f
+
+/** A lifted widget's scale: a large picture grows less than an icon. */
+private const val WIDGET_LIFTED = 1.03f
 
 /** Before this, a touch may still be a tap or a swipe: a held icon starts growing only after it (Android's tap timeout). */
 private const val TAP_TIMEOUT_MS = 100L

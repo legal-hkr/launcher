@@ -72,10 +72,17 @@ data class ShortcutItem(override val id: Long, val shortcut: ShortcutKey, val la
 @SerialName("folder")
 data class FolderItem(override val id: Long, val name: String, val items: List<Item>) : Item
 
-/** A widget (stage 3); without [appWidgetId] it is a placeholder waiting to be added again (after a restore). */
+/**
+ * A widget (stage 3): [provider] is the provider's flattened component. Without [appWidgetId] it is a placeholder
+ * waiting to be added again (after a restore). Not [ready] while being added (the system's permission and the
+ * provider's configuration still to come): its cells are kept, nothing shows, and a launcher that died meanwhile
+ * drops it on the next start (LOGIKA §16).
+ */
 @Serializable
 @SerialName("widget")
-data class WidgetItem(override val id: Long, val appWidgetId: Int?, val provider: String, val profile: Profile) : Item
+data class WidgetItem(override val id: Long, val appWidgetId: Int?, val provider: String, val profile: Profile, val ready: Boolean = true) : Item {
+    val packageName: String get() = provider.substringBefore('/')
+}
 
 /** `layout.json`: [encode] and [decode], with the version check (LOGIKA §4). */
 object LayoutFormat {

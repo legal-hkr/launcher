@@ -100,13 +100,22 @@ class HomeActivity : ComponentActivity() {
         if (intent.action == Intent.ACTION_MAIN) homePresses.tryEmit(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
 
+    override fun onStart() {
+        super.onStart()
+        // The widgets get their updates while the home screen is started (LOGIKA §16)
+        (application as LauncherApplication).widgets.host.startListening()
+    }
+
     override fun onStop() {
+        (application as LauncherApplication).widgets.host.stopListening()
         // What changed on the home screen is on disk before the process may go
         (application as LauncherApplication).home.flush()
         super.onStop()
     }
 
     override fun onDestroy() {
+        // The process-wide host holds the widgets' views, made with this activity
+        (application as LauncherApplication).widgets.host.forgetViews()
         WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperColors)
         windowManager.removeCrossWindowBlurEnabledListener(blurListener)
         super.onDestroy()

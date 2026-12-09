@@ -158,4 +158,17 @@
     <string name="label_shape_pixel_circle">Pixelated</string>
     <string name="label_shape_square">Square</string>
     <string name="label_shape_slanted">Slanted</string>
+    <string name="menu_widgets">Widgets</string>
+    <string name="title_widgets">Widgets</string>
+    <string name="hint_search_widgets">Search widgets</string>
+    <string name="desc_widget_bind_note">Android asks for permission with each app’s first widget. With “Always allow” checked, it doesn’t ask again.</string>
+    <plurals name="plural_widgets">
+        <item quantity="one">%d widget</item>
+        <item quantity="other">%d widgets</item>
+    </plurals>
+    <string name="label_widget_size">%1$d × %2$d</string>
+    <string name="msg_widget_not_added">Widget not added: no permission from Android</string>
+    <string name="msg_widget_failed">Couldn’t show the %1$s widget.</string>
+    <string name="msg_tap_to_reload">Tap to load it again.</string>
+    <string name="msg_widget_removed">Widget removed: %1$s</string>
 </resources>

@@ -91,6 +91,13 @@ class Preferences(private val context: Context) {
         context.settings.edit { it[SWIPE_DOWN] = enabled }
     }
 
+    /** Whether a widget was ever added: the picker's note on the system's permission shows until then (SPEC §11.1). */
+    val widgetBound: Flow<Boolean> = context.settings.data.map { it[WIDGET_BOUND] ?: false }.distinctUntilChanged()
+
+    suspend fun setWidgetBound() {
+        context.settings.edit { it[WIDGET_BOUND] = true }
+    }
+
     /** Restore defaults (Settings › Reset): every setting of this store back to its default. */
     suspend fun restoreDefaults() = context.settings.edit { it.clear() }
 
@@ -106,6 +113,7 @@ class Preferences(private val context: Context) {
         val TWO_LINE_LABELS = booleanPreferencesKey("two_line_labels")
         val SEARCH_FIELD = booleanPreferencesKey("search_field")
         val SWIPE_DOWN = booleanPreferencesKey("swipe_down")
+        val WIDGET_BOUND = booleanPreferencesKey("widget_bound")
     }
 }
 

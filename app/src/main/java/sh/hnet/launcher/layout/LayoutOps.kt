@@ -82,12 +82,14 @@ object LayoutOps {
     private fun withGrid(layout: Layout, size: String, grid: Grid) = layout.copy(grids = layout.grids + (size to grid))
 
     /** [item] in the first free cell (SPEC §10.2 Add to home screen, §4.1 new apps), on a new last page when all are full. */
-    fun addToFirstFree(layout: Layout, item: Item, size: String = Layout.COMPACT): Pair<Layout, Cell> {
+    fun addToFirstFree(layout: Layout, item: Item, size: String = Layout.COMPACT, w: Int = 1, h: Int = 1): Pair<Layout, Cell> {
         val grid = grid(layout, size) ?: error("no $size grid")
-        val cell = firstFree(grid) ?: Cell(grid.pages.size, 0, 0)
+        val spanX = w.coerceIn(1, grid.columns)
+        val spanY = h.coerceIn(1, grid.rows)
+        val cell = firstFree(grid, spanX, spanY) ?: Cell(grid.pages.size, 0, 0)
         val pages = if (cell.page < grid.pages.size) grid.pages else grid.pages + Page()
         val page = pages[cell.page]
-        val placed = pages.toMutableList().apply { this[cell.page] = page.copy(items = page.items + Placed(item, cell.x, cell.y)) }
+        val placed = pages.toMutableList().apply { this[cell.page] = page.copy(items = page.items + Placed(item, cell.x, cell.y, spanX, spanY)) }
         return withGrid(layout, size, grid.copy(pages = placed)) to cell
     }
 
@@ -118,6 +120,18 @@ object LayoutOps {
     }
 
     /** Every item on the pages and in the dock through [transform] (the same item to keep it), places kept. */
+    /** The widget [id] made [WidgetItem.ready] (its adding is done). */
+    fun widgetReady(layout: Layout, id: Long, size: String = Layout.COMPACT): Layout =
+        mapTopLevel(layout, size) { if (it is WidgetItem && it.id == id) it.copy(ready = true) else it }
+
+    /** The widgets on the pages. */
+    fun widgets(layout: Layout): List<WidgetItem> =
+        layout.grids.values.flatMap { grid -> grid.pages.flatMap { page -> page.items.mapNotNull { it.item as? WidgetItem } } }
+
+    /** Where [id] stands on the pages (its span included), or null. */
+    fun placed(layout: Layout, id: Long, size: String = Layout.COMPACT): Placed? =
+        grid(layout, size)?.pages?.firstNotNullOfOrNull { page -> page.items.firstOrNull { it.item.id == id } }
+
     private fun mapTopLevel(layout: Layout, size: String, transform: (Item) -> Item): Layout {
         val grid = grid(layout, size)
         val pages = grid?.pages?.map { page -> page.copy(items = page.items.map { it.copy(item = transform(it.item)) }) }
