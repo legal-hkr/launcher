@@ -196,4 +196,9 @@
         <item quantity="one">%d app</item>
         <item quantity="other">%d apps</item>
     </plurals>
+    <string name="title_hide_duplicates">Hide system app icons?</string>
+    <string name="desc_hide_duplicates">Other apps are now the defaults (%1$s). The system apps keep working; only their icons are hidden.</string>
+    <string name="button_not_now">Not now</string>
+    <string name="title_show_default">Show %1$s?</string>
+    <string name="desc_show_default">%1$s is the default app again. Its icon is hidden.</string>
 </resources>

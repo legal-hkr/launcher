@@ -33,6 +33,15 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
+        <!-- The default apps' duplicates (SPEC §13.4): who else dials and sends SMS -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
         <!-- Widget providers, also of apps without a launcher icon (LOGIKA §16) -->
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

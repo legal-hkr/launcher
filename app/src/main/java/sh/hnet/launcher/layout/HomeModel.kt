@@ -320,6 +320,20 @@ class HomeModel(
         return current to after
     }
 
+    /** Several apps hidden at once (the default apps' duplicates, SPEC §13.4); before and after, for Undo. */
+    fun hideAll(keys: List<Pair<String, Profile>>): Pair<Layout, Layout>? {
+        val current = _layout.value ?: return null
+        val after = keys.fold(current) { layout, (packageName, profile) -> LayoutOps.hide(layout, packageName, profile) }
+        if (after === current) return null
+        set(after)
+        return current to after
+    }
+
+    /** Undo of [hideAll]. */
+    fun undoHideAll(change: Pair<Layout, Layout>, keys: List<Pair<String, Profile>>) {
+        if (_layout.value === change.second) set(change.first) else keys.forEach { (packageName, profile) -> show(packageName, profile) }
+    }
+
     /** Undo of a hiding: the layout as it was when nothing changed since, else Show. */
     fun undoHide(change: Pair<Layout, Layout>, packageName: String, profile: Profile) {
         if (_layout.value === change.second) set(change.first) else show(packageName, profile)

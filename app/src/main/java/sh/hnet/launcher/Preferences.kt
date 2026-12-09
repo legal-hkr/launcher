@@ -98,6 +98,24 @@ class Preferences(private val context: Context) {
         context.settings.edit { it[WIDGET_BOUND] = true }
     }
 
+    /** The defaults as last seen: when they differ, the defaults changed (even back to earlier ones) and a card may ask again. */
+    val defaultsObserved: Flow<String?> = context.settings.data.map { it[DEFAULTS_OBSERVED] }.distinctUntilChanged()
+
+    /** A change of the defaults: [signature] is now the one seen, and no card answered for it yet. */
+    suspend fun defaultsChanged(signature: String) {
+        context.settings.edit {
+            it[DEFAULTS_OBSERVED] = signature
+            it.remove(DUPLICATES_SEEN)
+        }
+    }
+
+    /** The defaults whose duplicates card got "Not now" (SPEC §13.4): silent until they change. */
+    val duplicatesSeen: Flow<String?> = context.settings.data.map { it[DUPLICATES_SEEN] }.distinctUntilChanged()
+
+    suspend fun setDuplicatesSeen(signature: String) {
+        context.settings.edit { it[DUPLICATES_SEEN] = signature }
+    }
+
     /** Restore defaults (Settings › Reset): every setting of this store back to its default. */
     suspend fun restoreDefaults() = context.settings.edit { it.clear() }
 
@@ -114,6 +132,8 @@ class Preferences(private val context: Context) {
         val SEARCH_FIELD = booleanPreferencesKey("search_field")
         val SWIPE_DOWN = booleanPreferencesKey("swipe_down")
         val WIDGET_BOUND = booleanPreferencesKey("widget_bound")
+        val DUPLICATES_SEEN = stringPreferencesKey("duplicates_seen")
+        val DEFAULTS_OBSERVED = stringPreferencesKey("defaults_observed")
     }
 }
 

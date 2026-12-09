@@ -163,6 +163,8 @@ fun AppDrawer(
     /** The home screen's icon size (SPEC §4.2: the drawer uses the same), so a dragged icon keeps its size. */
     iconSize: Dp,
     modifier: Modifier = Modifier,
+    /** The defaults' card at the top of the personal list (SPEC §13.4), when there is one. */
+    defaultsCard: (@Composable () -> Unit)? = null,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val order = remember(locale) { DrawerOrder(locale) }
@@ -386,6 +388,7 @@ fun AppDrawer(
                         mode == SheetMode.SEARCH -> Unit
                         else -> {
                             AllApps(
+                                card = defaultsCard.takeIf { profile == Profile.MAIN },
                                 entries = listEntries,
                                 order = order,
                                 onOpenFolder = { folder, bounds -> onOpenFolder(folder, bounds, profile) },
@@ -470,6 +473,7 @@ internal fun SearchField(query: TextFieldState, hint: String, onSearch: () -> Un
 /** Every app A–Ż with "Recently opened" above and the fast scroller (SPEC §6.3–6.4). */
 @Composable
 private fun AllApps(
+    card: (@Composable () -> Unit)?,
     entries: List<DrawerEntry>,
     order: DrawerOrder,
     onOpenFolder: (FolderItem, Rect) -> Unit,
@@ -485,7 +489,12 @@ private fun AllApps(
     onOpen: (AppEntry, Rect) -> Unit,
 ) {
     val sections = remember(entries, order) { entries.map { order.section(it.label) } }
-    val firstApp = if (recent.isEmpty()) 0 else 2
+    // A card arriving above the first row while the list is at its top: the list shows it, not scrolled past it
+    val hasCard = card != null
+    LaunchedEffect(hasCard) {
+        if (hasCard && state.firstVisibleItemIndex == 1 && state.firstVisibleItemScrollOffset == 0) state.requestScrollToItem(0)
+    }
+    val firstApp = (if (card != null) 1 else 0) + (if (recent.isEmpty()) 0 else 2)
     val letters = remember(sections, firstApp) {
         sections.mapIndexedNotNull { i, letter -> if (i == 0 || sections[i - 1] != letter) LetterStart(letter, firstApp + i) else null }
     }
@@ -510,18 +519,24 @@ private fun AllApps(
                     targets.area = Rect(bounds.left, bounds.top, bounds.right - scrollerPx, bounds.bottom - bottomPx)
                 },
         ) {
+            if (card != null) {
+                item(key = "defaults_card", span = { GridItemSpan(maxLineSpan) }) {
+                    // It fades out when answered, the rows below glide up into its place
+                    Box(Modifier.animateItem().padding(start = 28.dp - SIDE_MARGIN, end = 28.dp - SIDE_MARGIN, top = 8.dp, bottom = 8.dp)) { card() }
+                }
+            }
             if (recent.isNotEmpty()) {
                 item(key = "recent_header", span = { GridItemSpan(maxLineSpan) }) {
                     Text(
                         stringResource(R.string.label_recent),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 28.dp - SIDE_MARGIN, top = 8.dp, bottom = 4.dp),
+                        modifier = Modifier.animateItem().padding(start = 28.dp - SIDE_MARGIN, top = 8.dp, bottom = 4.dp),
                     )
                 }
                 // One row, exactly the grid's cells, so the list below starts on a row of its own
                 item(key = "recent_row", span = { GridItemSpan(maxLineSpan) }) {
-                    Row {
+                    Row(Modifier.animateItem()) {
                         recent.forEach { entry ->
                             // Keyed: after the row reorders, a cell never shows the previous app's icon
                             key(entry.key) {
@@ -534,8 +549,8 @@ private fun AllApps(
             items(entries, key = { it.gridKey }) { entry ->
                 when (entry) {
                     // A loose app takes drops (it becomes a drawer folder with the dropped app)
-                    is DrawerEntry.App -> AppCell(entry.entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpen, mergeKey = entry.entry.key)
-                    is DrawerEntry.Folder -> DrawerFolderCell(entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpenFolder)
+                    is DrawerEntry.App -> AppCell(entry.entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpen, mergeKey = entry.entry.key, modifier = Modifier.animateItem())
+                    is DrawerEntry.Folder -> DrawerFolderCell(entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpenFolder, modifier = Modifier.animateItem())
                 }
             }
         }
@@ -666,7 +681,7 @@ sealed interface DrawerEntry {
  * colors (nothing when unnamed). A tap opens it; it takes drops (the app joins it); it has no menu and isn't dragged.
  */
 @Composable
-private fun DrawerFolderCell(entry: DrawerEntry.Folder, iconSize: Dp, highlighted: Boolean, onOpen: (FolderItem, Rect) -> Unit) {
+private fun DrawerFolderCell(entry: DrawerEntry.Folder, iconSize: Dp, highlighted: Boolean, onOpen: (FolderItem, Rect) -> Unit, modifier: Modifier = Modifier) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val targets = LocalDrawerTargets.current
     val id = entry.folder.id
@@ -676,7 +691,7 @@ private fun DrawerFolderCell(entry: DrawerEntry.Folder, iconSize: Dp, highlighte
     val scale by animateFloatAsState(if (highlighted) 1.15f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "letter")
     val description = stringResource(R.string.content_description_folder, entry.folder.name, entry.previews.size)
     Column(
-        Modifier
+        modifier
             .height(LocalCellHeight.current)
             .clip(RoundedCornerShape(20.dp))
             .clickable { onOpen(entry.folder, bounds) }

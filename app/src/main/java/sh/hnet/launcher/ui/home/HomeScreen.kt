@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -122,6 +123,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import sh.hnet.launcher.LauncherApplication
+import sh.hnet.launcher.ui.drawer.DefaultsCardView
+import sh.hnet.launcher.ui.drawer.DefaultsCard
+import sh.hnet.launcher.apps.Duplicates
 import sh.hnet.launcher.ui.hidden.rememberHideApp
 import sh.hnet.launcher.layout.ShortcutItem
 import sh.hnet.launcher.widgets.Span
@@ -461,6 +465,58 @@ fun HomeScreen(
     val hideAppNow by rememberUpdatedState(hideApp)
     val hiddenApps = remember(layout) { layout?.hidden?.map { it.packageName to it.profile }?.toSet().orEmpty() }
     val hiddenAppsNow by rememberUpdatedState(hiddenApps)
+    // The default apps' duplicates (SPEC §13.4): asked whenever the drawer opens (the defaults change in the system's
+    // settings); a card proposes, never acts
+    var duplicates by remember { mutableStateOf<Duplicates?>(null) }
+    val duplicatesSeen by app.preferences.duplicatesSeen.collectAsStateWithLifecycle(null)
+    // Asked at every return to the home screen and when the apps change, before the drawer opens (the card is there
+    // from its first frame); the defaults change in the system's settings
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
+    LaunchedEffect(resumes, appList) {
+        if (!appList.loaded) return@LaunchedEffect
+        val found = app.apps.duplicates()
+        // Any change of the defaults counts, back to earlier ones too: what was answered for them asks again
+        if (found.signature != app.preferences.defaultsObserved.first()) app.preferences.defaultsChanged(found.signature)
+        duplicates = found
+    }
+    val defaultsCard = remember(duplicates, hiddenApps, duplicatesSeen, appList) {
+        val found = duplicates ?: return@remember null
+        // Only after a change of the defaults (SPEC §13.4): a signature acted on or put off doesn't ask again
+        if (found.signature == duplicatesSeen) return@remember null
+        fun entry(packageName: String) = appList.of(Profile.MAIN).firstOrNull { it.key.packageName == packageName }
+        // Back to a default whose icon is hidden first; else the system apps another default replaced
+        found.defaults.firstNotNullOfOrNull { if ((it to Profile.MAIN) in hiddenApps) entry(it) else null }?.let { return@remember DefaultsCard.Show(found.signature, it) }
+        val visible = found.duplicates.filter { (it to Profile.MAIN) !in hiddenApps }.mapNotNull(::entry)
+        if (visible.isEmpty()) null else DefaultsCard.Hide(found.signature, visible, found.replacing.mapNotNull { entry(it)?.label })
+    }
+    // Defaults with nothing to propose are seen too: hiding a default by hand later (no change) brings no card
+    LaunchedEffect(duplicates, defaultsCard, layout != null) {
+        val found = duplicates ?: return@LaunchedEffect
+        if (defaultsCard == null && layout != null && found.signature != duplicatesSeen) app.preferences.setDuplicatesSeen(found.signature)
+    }
+    val hiddenAllText = stringResource(R.string.msg_hidden)
+    val defaultsCardAction: (DefaultsCard) -> Unit = { card ->
+        // Acted on: this change of the defaults asks no more (a later Show or Hide by hand brings no card back)
+        scope.launch { app.preferences.setDuplicatesSeen(card.signature) }
+        when (card) {
+            is DefaultsCard.Show -> app.home.show(card.app.key.packageName, Profile.MAIN)
+            is DefaultsCard.Hide -> {
+                // Never a current default (results a moment old)
+                val defaultsNow = duplicates?.defaults.orEmpty()
+                val keys = card.duplicates.map { it.key.packageName }.filter { it !in defaultsNow }.distinct().map { it to Profile.MAIN }
+                app.home.hideAll(keys)?.let { change ->
+                    scope.launch {
+                        snackbars.currentSnackbarData?.dismiss()
+                        val names = card.duplicates.distinctBy { it.key.packageName }.joinToString(", ") { it.label }
+                        if (snackbars.showSnackbar(hiddenAllText.format(names), actionLabel = undoLabel, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+                            app.home.undoHideAll(change, keys)
+                        }
+                    }
+                }
+            }
+        }
+    }
     val removedFromHome: (Long, String) -> Unit = { id, label ->
         app.home.remove(id)?.let { removed ->
             // A folder's own message: its apps stay in the drawer (SPEC §8.2); a widget's (SPEC §11.6)
@@ -1216,6 +1272,15 @@ fun HomeScreen(
                         drawerFolders = layout?.drawerFolders.orEmpty(),
                         onOpenFolder = { folder, bounds, profile -> openFolderAt(folder, bounds, docked = false, drawerProfile = profile) },
                         iconSize = iconSize,
+                        defaultsCard = defaultsCard?.let { card ->
+                            {
+                                DefaultsCardView(
+                                    card,
+                                    onNotNow = { scope.launch { app.preferences.setDuplicatesSeen(card.signature) } },
+                                    onAction = { defaultsCardAction(card) },
+                                )
+                            }
+                        },
                     )
                 }
             }

@@ -78,6 +78,13 @@ sealed interface PackageEvent {
 /** The default apps the starting layout's dock is made of (LOGIKA §14.4); null where there is none. */
 data class DefaultApps(val phone: String?, val sms: String?, val browser: String?, val camera: String?)
 
+/**
+ * The default apps for calls, SMS and the web, and the system apps with a launcher icon that answer the same while
+ * another app is the default (SPEC §13.4) – packages of the personal profile. [signature] names the defaults: "Not
+ * now" lasts until it changes.
+ */
+class Duplicates(val signature: String, val defaults: List<String>, val duplicates: List<String>, val replacing: List<String>)
+
 /** The default browser (SPEC §9.6): its [label] from the system, and whether it takes searches (`ACTION_WEB_SEARCH`). */
 data class Browser(val packageName: String, val label: String, val searches: Boolean)
 
@@ -406,6 +413,48 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
             sms = Telephony.Sms.getDefaultSmsPackage(context),
             browser = resolveBrowser()?.packageName,
             camera = resolve(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) ?: resolve(Intent(MediaStore.ACTION_IMAGE_CAPTURE)),
+        )
+    }
+
+    /**
+     * The default apps' duplicates (SPEC §13.4), asked anew each time (the defaults change in the system's settings).
+     * A duplicate is a system app with one launcher icon in the personal profile that could hold the same role as a
+     * default other than it: a dialer answers DIAL with and without a number; an SMS app answers SENDTO and takes
+     * SMS_DELIVER; a browser handles every web address. Defaults (the camera too) are never duplicates.
+     */
+    suspend fun duplicates(): Duplicates = withContext(worker) {
+        val defaults = defaultApps()
+        val pm = context.packageManager
+        fun activities(intent: Intent, flags: Long = 0): List<android.content.pm.ResolveInfo> =
+            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(flags))
+        fun packages(intent: Intent) = activities(intent).map { it.activityInfo.packageName }.toSet()
+        val dialers = packages(Intent(Intent.ACTION_DIAL, "tel:".toUri())) intersect packages(Intent(Intent.ACTION_DIAL))
+        val smsReceivers = pm.queryBroadcastReceivers(Intent(Telephony.Sms.Intents.SMS_DELIVER_ACTION), PackageManager.ResolveInfoFlags.of(0))
+            .map { it.activityInfo.packageName }.toSet()
+        val messengers = packages(Intent(Intent.ACTION_SENDTO, "smsto:".toUri())) intersect smsReceivers
+        // Every web handler, not only the default (without MATCH_ALL a default browser hides the others); a browser takes
+        // any address – its filter names no host or path (an app opening only its own site's links isn't one)
+        val browsers = activities(
+            Intent(Intent.ACTION_VIEW, "http://".toUri()).addCategory(Intent.CATEGORY_BROWSABLE),
+            (PackageManager.MATCH_ALL or PackageManager.GET_RESOLVED_FILTER).toLong(),
+        ).filter { info -> info.filter?.let { it.countDataAuthorities() == 0 && it.countDataPaths() == 0 } == true }
+            .map { it.activityInfo.packageName }.toSet()
+        val kinds = listOf(defaults.phone to dialers, defaults.sms to messengers, defaults.browser to browsers)
+        val chosen = (kinds.mapNotNull { it.first } + listOfNotNull(defaults.camera)).distinct()
+        val personal = _apps.value.of(Profile.MAIN)
+        // One icon only: hiding the package mustn't take another app with it (contacts sharing the dialer's package)
+        fun proposable(packageName: String): Boolean {
+            val icons = personal.filter { it.key.packageName == packageName }
+            return icons.size == 1 && icons.single().info.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0
+        }
+        val byKind = kinds.map { (default, candidates) ->
+            default to if (default == null) emptyList() else candidates.filter { it != default && it !in chosen && proposable(it) }
+        }
+        Duplicates(
+            signature = "${defaults.phone}|${defaults.sms}|${defaults.browser}",
+            defaults = kinds.mapNotNull { it.first }.distinct(),
+            duplicates = byKind.flatMap { it.second }.distinct(),
+            replacing = byKind.filter { it.second.isNotEmpty() }.mapNotNull { it.first }.distinct(),
         )
     }
 
