@@ -257,6 +257,11 @@ class HomeModel(
         return Triple(id, appWidgetId, cell.page)
     }
 
+    /** Widget [id] resized to [x], [y], [w] × [h] cells (SPEC §11.5); nothing when the cells aren't free. */
+    fun resizeWidget(id: Long, x: Int, y: Int, w: Int, h: Int) {
+        _layout.value?.let { set(LayoutOps.resizePlaced(it, id, x, y, w, h)) }
+    }
+
     /** The adding of widget [itemId] ended (SPEC §11.2–11.3): it shows, or it goes with its id and its cells are free. */
     fun widgetAdded(itemId: Long, appWidgetId: Int, outcome: WidgetOutcome) {
         scope.launch(Dispatchers.Main) {

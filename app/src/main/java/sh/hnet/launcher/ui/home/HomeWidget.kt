@@ -70,7 +70,7 @@ import sh.hnet.launcher.widgets.Widgets
  * drag it as any item (SPEC §7.2); taps and scrolls go to the widget itself.
  */
 @Composable
-fun HomeWidget(item: WidgetItem, page: Int, width: Dp, height: Dp, span: Span, editing: Boolean, apps: (AppKey) -> AppEntry?) {
+fun HomeWidget(item: WidgetItem, page: Int, x: Int, y: Int, width: Dp, height: Dp, span: Span, editing: Boolean, apps: (AppKey) -> AppEntry?) {
     val appWidgetId = item.appWidgetId
     if (!item.ready || appWidgetId == null) return
     val app = LocalContext.current.applicationContext as LauncherApplication
@@ -83,6 +83,7 @@ fun HomeWidget(item: WidgetItem, page: Int, width: Dp, height: Dp, span: Span, e
     }
     val label = remember(info) { info?.loadLabel(app.packageManager) ?: owner?.label.orEmpty() }
     val failed = info == null || view?.failed == true
+    val frame = LocalWidgetFrame.current
     // The widget as the screen shows it, copied at the long press: the drag's picture (SPEC §7.2)
     val activity = LocalActivity.current
     val copied = remember { arrayOfNulls<ImageBitmap>(1) }
@@ -95,15 +96,21 @@ fun HomeWidget(item: WidgetItem, page: Int, width: Dp, height: Dp, span: Span, e
             .widgetGestures(
                 key = item.id,
                 onLifted = { bounds ->
+                    // Held without moving: the resize frame and the menu (SPEC §10.4), not in edit mode; a move then drags
+                    if (!failed && !editing) frame.open(item, page, x, y, span.x, span.y)
                     copied[0] = null
                     val shown = view?.takeIf { !failed && it.isLaidOut && it.width > 0 && it.height > 0 }
                     val window = activity?.window
                     if (shown != null && window != null) copyFromScreen(window, bounds, shown.width, shown.height) { copied[0] = it }
                 },
+                framed = { !editing && frame.widget?.id == item.id },
+                onFramedTap = { frame.close() },
                 onDragStart = { bounds, press, finger ->
+                    frame.close()
                     val shown = view?.takeIf { !failed && it.isLaidOut && it.width > 0 && it.height > 0 }
-                    // The screen's copy (not ready yet only when the finger moved off at once: then drawn anew)
-                    val snapshot = shown?.let { copied[0] ?: snapshotOf(it) }
+                    // The screen's copy from the long press while the widget still has that size (not ready yet only when
+                    // the finger moved off at once); otherwise drawn anew (a copy now would hold the frame's handles)
+                    val snapshot = shown?.let { view -> copied[0]?.takeIf { it.width == view.width && it.height == view.height } ?: snapshotOf(view) }
                     // The picture's natural size against its size on screen (edit mode draws pages at 80 %)
                     val natural = shown?.width?.toFloat() ?: bounds.width
                     val scale = if (bounds.width > 0f) natural / bounds.width else 1f
@@ -139,9 +146,11 @@ fun HomeWidget(item: WidgetItem, page: Int, width: Dp, height: Dp, span: Span, e
         }
     }
     // The provider lays out for the size it gets, in dp (LOGIKA §16); again when the grid changes it
+    // While its frame's handle moves the widget only snaps on screen: the provider learns the size on release (SPEC §11.5)
     val current = view
-    LaunchedEffect(current, inner, innerHeight) {
-        current?.updateAppWidgetSize(Bundle(), listOf(SizeF(inner.value, innerHeight.value)))
+    val resizing = frame.resizes(item.id)
+    LaunchedEffect(current, inner, innerHeight, resizing) {
+        if (!resizing) current?.updateAppWidgetSize(Bundle(), listOf(SizeF(inner.value, innerHeight.value)))
     }
 }
 
@@ -188,11 +197,16 @@ private fun Modifier.widgetGestures(
     key: Any,
     onLifted: (bounds: androidx.compose.ui.geometry.Rect) -> Unit,
     onDragStart: (bounds: androidx.compose.ui.geometry.Rect, press: Offset, finger: Offset) -> Pair<Drag, Offset>,
+    /** Whether its resize frame shows: then a touch is the launcher's at once – a move drags, a tap ends the frame. */
+    framed: () -> Boolean,
+    onFramedTap: () -> Unit,
 ): Modifier {
     val view = LocalView.current
     val dragging = LocalDragController.current
     val lifted by rememberUpdatedState(onLifted)
     val start by rememberUpdatedState(onDragStart)
+    val isFramed by rememberUpdatedState(framed)
+    val framedTap by rememberUpdatedState(onFramedTap)
     val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     fun window(local: Offset): Offset = coordinates[0]?.takeIf { it.isAttached }?.localToWindow(local) ?: local
     return this
@@ -200,8 +214,11 @@ private fun Modifier.widgetGestures(
         .pointerInput(key) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val framedNow = isFramed()
+                // The frame shows: the widget's view gets nothing
+                if (framedNow) down.consume()
                 // Until the long-press time: lifted, moved away or taken by the pages, it stays the widget's
-                val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                val released = if (framedNow) null else withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                     var gone = false
                     while (!gone) {
                         val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
@@ -211,8 +228,10 @@ private fun Modifier.widgetGestures(
                     true
                 }
                 if (released != null) return@awaitEachGesture
-                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                coordinates[0]?.takeIf { it.isAttached }?.boundsInWindow()?.let(lifted)
+                if (!framedNow) {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    coordinates[0]?.takeIf { it.isAttached }?.boundsInWindow()?.let(lifted)
+                }
                 var started = false
                 var finished = false
                 try {
@@ -223,7 +242,7 @@ private fun Modifier.widgetGestures(
                         change.consume()
                         if (change.changedToUpIgnoreConsumed()) {
                             finished = true
-                            if (started) dragging.drop()
+                            if (started) dragging.drop() else if (framedNow) framedTap()
                             break
                         }
                         if (!started && (change.position - down.position).getDistance() > viewConfiguration.touchSlop) {

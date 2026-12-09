@@ -168,4 +168,6 @@
     <string name="msg_widget_failed">Nie udało się wyświetlić widżetu aplikacji %1$s.</string>
     <string name="msg_tap_to_reload">Dotknij, aby wczytać ponownie.</string>
     <string name="msg_widget_removed">Usunięto widżet: %1$s</string>
+    <string name="menu_reconfigure">Skonfiguruj ponownie</string>
+    <string name="menu_remove_widget">Usuń</string>
 </resources>

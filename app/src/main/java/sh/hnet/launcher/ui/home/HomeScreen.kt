@@ -119,6 +119,10 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import sh.hnet.launcher.LauncherApplication
+import sh.hnet.launcher.widgets.Span
+import android.appwidget.AppWidgetProviderInfo
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.saveable.rememberSaveable
 import sh.hnet.launcher.layout.WidgetItem
 import sh.hnet.launcher.widgets.Widgets
@@ -193,6 +197,7 @@ fun HomeScreen(
     val folderGeometry = remember { FolderGeometry() }
     val folderSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val drawerTargets = remember { DrawerTargets() }
+    val widgetFrame = remember { WidgetFrame() }
     fun openFolderAt(folder: FolderItem, bounds: Rect, docked: Boolean, drawerProfile: Profile? = null) {
         openFolder = OpenFolder(folder.id, bounds, docked, drawerProfile)
         scope.launch { folderProgress.animateTo(1f, folderSpec) }
@@ -248,8 +253,9 @@ fun HomeScreen(
     LaunchedEffect(Unit) {
         // Home on the home screen: first what is open closes; with nothing open, back to page 1 (SPEC §4.1)
         homePresses.collect { inFront ->
-            val somethingOpen = drawer.isOpen || menus.open > 0 || editing || openFolder != null
+            val somethingOpen = drawer.isOpen || menus.open > 0 || editing || openFolder != null || widgetFrame.widget != null
             menus.dismissAll()
+            widgetFrame.close()
             editing = false
             if (!inFront) {
                 openFolder = null
@@ -361,6 +367,22 @@ fun HomeScreen(
             throw e
         }
     }
+    // A widget's resize frame: Back ends it (SPEC §10.4 a tap beside it does too)
+    BackHandler(enabled = widgetFrame.widget != null) { widgetFrame.close() }
+    // Another page, the drawer, edit mode or a drag: the frame goes
+    LaunchedEffect(pager.currentPage, drawer.isOpen, editing, drag.active, openFolder != null) { widgetFrame.close() }
+    // Leaving the home screen ends it too (back from Recents its widget may have changed)
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { widgetFrame.close() }
+    // The layout changed under it (the widget gone, moved, the grid smaller): it goes, unless its own resize did that
+    LaunchedEffect(layout) {
+        val framed = widgetFrame.widget ?: return@LaunchedEffect
+        if (widgetFrame.resizing != null) return@LaunchedEffect
+        val placed = layout?.let { LayoutOps.placed(it, framed.id) }
+        val page = grid?.pages?.indexOfFirst { page -> page.items.any { it.item.id == framed.id } }
+        if (placed == null || page != widgetFrame.page || placed.x != widgetFrame.x || placed.y != widgetFrame.y || placed.spanX != widgetFrame.w || placed.spanY != widgetFrame.h) {
+            widgetFrame.close()
+        }
+    }
 
     val couldNotOpen = stringResource(R.string.error_app_not_opened)
     val couldNotOpenShortcut = stringResource(R.string.error_shortcut_not_opened)
@@ -463,6 +485,33 @@ fun HomeScreen(
             failed(couldNotWallpaper, e)
         }
     }
+    // A widget's resize frame and menu (SPEC §10.4, §11.5)
+    val activity = LocalActivity.current
+    widgetFrame.actions = WidgetFrame.Actions(
+        describe = describe@{ item ->
+            val info = item.appWidgetId?.let(app.widgets::info) ?: return@describe null
+            val current = grid ?: return@describe null
+            val placed = layout?.let { LayoutOps.placed(it, item.id) } ?: return@describe null
+            val cellWidth = (geometry.page.width / density.density - 24f) / current.columns
+            val cellHeight = geometry.page.height / density.density / current.rows
+            val limits = app.widgets.limits(info, Span(placed.spanX, placed.spanY), cellWidth, cellHeight, current.columns, current.rows)
+            val reconfigurable = info.configure != null && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
+            Triple(limits, reconfigurable, info.loadLabel(context.packageManager))
+        },
+        resize = { item, x, y, w, h -> app.home.resizeWidget(item.id, x, y, w, h) },
+        reconfigure = { item ->
+            val id = item.appWidgetId
+            if (id != null && activity != null) {
+                try {
+                    // Its result isn't needed: the provider updates the widget itself
+                    app.widgets.host.startAppWidgetConfigureActivityForResult(activity, id, 0, REQUEST_RECONFIGURE, null)
+                } catch (e: ActivityNotFoundException) {
+                    failed(couldNotOpen, e)
+                }
+            }
+        },
+        remove = { item, label -> removedFromHome(item.id, label) },
+    )
     // The widget picker (SPEC §11.1), from the empty-space menu and edit mode
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
     val widgetNotAdded = stringResource(R.string.msg_widget_not_added)
@@ -972,7 +1021,7 @@ fun HomeScreen(
         ) {
             // SPEC §4.1, from the top: the status bar, 8 dp, the grid; from the bottom: the navigation bar, 12 dp, the
             // field, 24 dp, the dock, 24 dp, the page indicator, 16 dp
-            CompositionLocalProvider(LocalWallpaperText provides WallpaperText(darkText), LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalLabelLines provides shownLines) {
+            CompositionLocalProvider(LocalWallpaperText provides WallpaperText(darkText), LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalLabelLines provides shownLines, LocalWidgetFrame provides widgetFrame) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     Spacer(Modifier.height(8.dp))
                     if (grid != null) {
@@ -1229,6 +1278,9 @@ private const val MERGE_HOLD = 1.3f
 /** The pages' scale in edit mode (SPEC §7.1) and while something is dragged (Launcher3's spring-loaded state). */
 private const val EDIT_SCALE = 0.8f
 private const val SPRING_SCALE = 0.85f
+
+/** The request code of a widget's reconfiguration (its result is not read). */
+private const val REQUEST_RECONFIGURE = 3
 
 /** How far two fingers come together (or apart, inverted) for a pinch. */
 private const val PINCH = 0.75f

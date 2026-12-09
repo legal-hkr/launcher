@@ -270,6 +270,8 @@ private fun PageCells(
     onSettings: () -> Unit,
 ) {
     val drag = LocalDragController.current.state
+    // While a widget's frame shows a long press on the page (a handle held before moving) opens no menu
+    val frameOf = LocalWidgetFrame.current
     var menuAt by remember { mutableStateOf(Offset.Zero) }
     var menu by rememberMenuState()
     val target = (drag.target as? DropTarget.Cell)?.takeIf { it.page == index && drag.active }
@@ -287,7 +289,7 @@ private fun PageCells(
                         // Only on empty space: a widget's own long press (which leaves the touch to it) isn't one
                         val cellX = (it.x / (size.width / grid.columns.toFloat())).toInt()
                         val cellY = (it.y / (size.height / grid.rows.toFloat())).toInt()
-                        if (!editing && page.items.none { placed -> placed.covers(cellX, cellY) }) {
+                        if (!editing && frameOf.widget == null && page.items.none { placed -> placed.covers(cellX, cellY) }) {
                             menuAt = it
                             menu = true
                         }
@@ -317,25 +319,31 @@ private fun PageCells(
             if (noRoom) NoRoomChip(Modifier.offset(cellWidth * x, cellHeight * y - 12.dp).width(cellWidth))
         }
         val dragged = drag.drag?.item?.id
+        val widgetFrame = LocalWidgetFrame.current
+        WidgetFrameDismiss(widgetFrame, index)
         for (placed in page.items) {
             // Keyed: an icon's state (its open menu) stays with it when another one goes
             key(placed.item.id) {
                 // Out of the way of the landing (SPEC §7.2: the others move, fastSpatial)
                 val moved = landing?.moves?.get(placed.item.id)
-                val x = slideTo(cellWidth * (moved?.x ?: placed.x), placed.item.id)
-                val y = slideTo(cellHeight * (moved?.y ?: placed.y), placed.item.id)
+                // A widget being resized stands in the cells its frame has reached (SPEC §11.5)
+                val resized = widgetFrame.resizes(placed.item.id)
+                val x = slideTo(cellWidth * (if (resized) widgetFrame.x else moved?.x ?: placed.x), placed.item.id)
+                val y = slideTo(cellHeight * (if (resized) widgetFrame.y else moved?.y ?: placed.y), placed.item.id)
+                val spanX = if (resized) widgetFrame.w else placed.spanX
+                val spanY = if (resized) widgetFrame.h else placed.spanY
                 val hidden = placed.item.id == dragged || placed.item.id == drag.settle?.hidden
                 Box(
                     Modifier
                         .offset { IntOffset(x.roundToPx(), y.roundToPx()) }
-                        .size(cellWidth * placed.spanX, cellHeight * placed.spanY)
+                        .size(cellWidth * spanX, cellHeight * spanY)
                         // The dragged item stays composed, only unseen: its own gesture carries the drag
                         .graphicsLayer { alpha = if (hidden) 0f else 1f },
                     contentAlignment = Alignment.Center,
                 ) {
                     val item = placed.item
                     if (item is WidgetItem) {
-                        HomeWidget(item, index, cellWidth * placed.spanX, cellHeight * placed.spanY, Span(placed.spanX, placed.spanY), editing, apps)
+                        HomeWidget(item, index, placed.x, placed.y, cellWidth * spanX, cellHeight * spanY, Span(spanX, spanY), editing, apps)
                     } else {
                         // The label is the cell's width less 8 dp (SPEC §4.3); without labels the icon stands alone in the middle
                         val labelWidth = if (LocalLabelLines.current > 0) cellWidth - 8.dp else null
@@ -344,6 +352,8 @@ private fun PageCells(
                 }
             }
         }
+        // A widget's resize frame over everything on its page (SPEC §11.5)
+        WidgetFrameOverlay(LocalWidgetFrame.current, grid, index, cellWidth, cellHeight)
         if (menu) {
             Box(Modifier.offset { menuAt.round() }.size(1.dp)) {
                 EmptySpaceMenu(onDismiss = { menu = false }, onWidgets = onWidgets, onWallpaper = onWallpaper, onEdit = onEdit, onSettings = onSettings)

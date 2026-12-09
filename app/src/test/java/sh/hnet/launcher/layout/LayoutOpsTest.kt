@@ -189,4 +189,18 @@ class LayoutOpsTest {
         assertEquals(listOf(40L, 41L, 42L), ids)
         assertEquals(43L, fresh.nextId)
     }
+
+    @Test
+    fun aWidgetGrowsIntoFreeCellsOnly() {
+        val widget = WidgetItem(50, 7, "pkg.w/.W", Profile.MAIN)
+        val start = layout(4, 5, listOf(Placed(widget, 0, 0, 2, 2), Placed(item("a"), 3, 0)))
+        val wider = LayoutOps.resizePlaced(start, 50, 0, 0, 3, 2)
+        assertEquals(3, LayoutOps.placed(wider, 50)!!.spanX)
+        // Into the app's cell, or past the grid: unchanged
+        assertEquals(wider, LayoutOps.resizePlaced(wider, 50, 0, 0, 4, 2))
+        assertEquals(wider, LayoutOps.resizePlaced(wider, 50, 0, 4, 3, 2))
+        // Moved by its left edge
+        val moved = LayoutOps.placed(LayoutOps.resizePlaced(wider, 50, 1, 0, 2, 3), 50)!!
+        assertEquals(listOf(1, 0, 2, 3), listOf(moved.x, moved.y, moved.spanX, moved.spanY))
+    }
 }

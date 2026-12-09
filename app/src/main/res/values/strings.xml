@@ -171,4 +171,6 @@
     <string name="msg_widget_failed">Couldn’t show the %1$s widget.</string>
     <string name="msg_tap_to_reload">Tap to load it again.</string>
     <string name="msg_widget_removed">Widget removed: %1$s</string>
+    <string name="menu_reconfigure">Reconfigure</string>
+    <string name="menu_remove_widget">Remove</string>
 </resources>

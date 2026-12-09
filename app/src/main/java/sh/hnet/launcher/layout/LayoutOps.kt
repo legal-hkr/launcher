@@ -120,6 +120,20 @@ object LayoutOps {
     }
 
     /** Every item on the pages and in the dock through [transform] (the same item to keep it), places kept. */
+    /**
+     * The item [id] on its page given the cells [x], [y], [w] × [h] (a widget's resize, SPEC §11.5); unchanged when
+     * they leave the grid or take a cell another item has.
+     */
+    fun resizePlaced(layout: Layout, id: Long, x: Int, y: Int, w: Int, h: Int, size: String = Layout.COMPACT): Layout {
+        val grid = grid(layout, size) ?: return layout
+        val pageIndex = grid.pages.indexOfFirst { page -> page.items.any { it.item.id == id } }
+        if (pageIndex < 0 || w < 1 || h < 1 || x < 0 || y < 0 || x + w > grid.columns || y + h > grid.rows) return layout
+        if (!fits(occupancy(grid, pageIndex, id), x, y, w, h)) return layout
+        val pages = grid.pages.toMutableList()
+        pages[pageIndex] = pages[pageIndex].copy(items = pages[pageIndex].items.map { if (it.item.id == id) it.copy(x = x, y = y, spanX = w, spanY = h) else it })
+        return withGrid(layout, size, grid.copy(pages = pages))
+    }
+
     /** The widget [id] made [WidgetItem.ready] (its adding is done). */
     fun widgetReady(layout: Layout, id: Long, size: String = Layout.COMPACT): Layout =
         mapTopLevel(layout, size) { if (it is WidgetItem && it.id == id) it.copy(ready = true) else it }

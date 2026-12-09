@@ -28,6 +28,9 @@ class WidgetProvider(val info: AppWidgetProviderInfo, val profile: Profile, val 
 /** A widget's size in cells (LOGIKA §16). */
 data class Span(val x: Int, val y: Int)
 
+/** How far a widget may be resized, in cells, and in which directions at all (SPEC §11.5). */
+data class ResizeLimits(val minW: Int, val minH: Int, val maxW: Int, val maxH: Int, val horizontal: Boolean, val vertical: Boolean)
+
 /** How an adding ended (SPEC §11.2–11.3). */
 enum class WidgetOutcome { ADDED, REFUSED, CANCELLED }
 
@@ -78,6 +81,25 @@ class Widgets(private val context: Context) {
             cells(info.targetCellWidth, info.minWidth, cellWidth).coerceIn(1, columns),
             cells(info.targetCellHeight, info.minHeight, cellHeight).coerceIn(1, rows),
         )
+    }
+
+    /**
+     * How [info]'s widget at [span] may be resized in cells of [cellWidth] × [cellHeight] dp in a grid of [columns] ×
+     * [rows] (SPEC §11.5): only in the provider's resize directions, from its minimum resize size (its minimum size
+     * when it gives none) to its maximum (the grid when none); never so as to exclude the size it has.
+     */
+    fun limits(info: AppWidgetProviderInfo, span: Span, cellWidth: Float, cellHeight: Float, columns: Int, rows: Int): ResizeLimits {
+        val density = context.resources.displayMetrics.density
+        fun cells(px: Int, cell: Float) = ceil((px / density + 2 * PADDING_DP) / cell).toInt()
+        fun most(px: Int, cell: Float, grid: Int) = if (px > 0) ((px / density + 2 * PADDING_DP) / cell).toInt().coerceIn(1, grid) else grid
+        val horizontal = info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0
+        val vertical = info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0
+        // A minimum resize size above the minimum size has no effect (AppWidgetProviderInfo's documentation)
+        val minW = if (horizontal) cells(info.minResizeWidth.takeIf { it > 0 }?.coerceAtMost(info.minWidth) ?: info.minWidth, cellWidth).coerceIn(1, columns) else span.x
+        val minH = if (vertical) cells(info.minResizeHeight.takeIf { it > 0 }?.coerceAtMost(info.minHeight) ?: info.minHeight, cellHeight).coerceIn(1, rows) else span.y
+        val maxW = if (horizontal) most(info.maxResizeWidth, cellWidth, columns).coerceAtLeast(minW) else span.x
+        val maxH = if (vertical) most(info.maxResizeHeight, cellHeight, rows).coerceAtLeast(minH) else span.y
+        return ResizeLimits(minOf(minW, span.x), minOf(minH, span.y), maxOf(maxW, span.x), maxOf(maxH, span.y), horizontal, vertical)
     }
 
     /** The options telling a provider its size: [span] cells of [cellWidth] × [cellHeight] dp less the padding. */
