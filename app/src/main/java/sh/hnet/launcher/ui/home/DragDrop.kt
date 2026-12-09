@@ -58,6 +58,9 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
+import androidx.compose.material3.toShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import sh.hnet.launcher.ui.components.iconShapePolygon
 import sh.hnet.launcher.apps.Profile
 import androidx.compose.runtime.staticCompositionLocalOf
 import sh.hnet.launcher.layout.Item
@@ -330,8 +333,11 @@ fun DraggedIcon(state: DragState, iconSize: Dp) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LiftedIcon(state: DragState, drag: Drag, iconSize: Dp) {
+    // The shadow in the icons' shape (Settings › Icons)
+    val iconShape = iconShapePolygon.toShape()
     val iconPx = with(LocalDensity.current) { iconSize.toPx() }
     val overButton = state.target is DropTarget.Button
     val scale = remember { Animatable(drag.startScale) }
@@ -350,7 +356,7 @@ private fun LiftedIcon(state: DragState, drag: Drag, iconSize: Dp) {
             scaleY = s
             transformOrigin = TransformOrigin(0f, 0f)
             shadowElevation = 6.dp.toPx()
-            shape = CircleShape
+            shape = iconShape
         },
     ) {
         DraggedVisual(drag.entry, drag.previews, iconSize)
@@ -362,8 +368,11 @@ private fun DraggedVisual(entry: AppEntry?, previews: List<AppEntry>, iconSize: 
     if (entry != null) AppIcon(entry, iconSize) else FolderIcon(previews, iconSize)
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SettlingIcon(state: DragState, settle: Settle, iconSize: Dp) {
+    // The shadow in the icons' shape (Settings › Icons)
+    val iconShape = iconShapePolygon.toShape()
     val progress = remember { Animatable(0f) }
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     LaunchedEffect(Unit) {
@@ -384,7 +393,7 @@ private fun SettlingIcon(state: DragState, settle: Settle, iconSize: Dp) {
             alpha = if (settle.to == null) (1f - t).coerceIn(0f, 1f) else 1f
             // The shadow sets down with the icon
             shadowElevation = 6.dp.toPx() * (1f - t).coerceIn(0f, 1f)
-            shape = CircleShape
+            shape = iconShape
         },
     ) {
         DraggedVisual(settle.entry, settle.previews, iconSize)

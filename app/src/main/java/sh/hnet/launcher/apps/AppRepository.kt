@@ -170,6 +170,16 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         shortcutCache = null
     }
 
+    /** The default browser asked again (Settings › Home screen shows whether Internet search works); also before [start]. */
+    fun refreshBrowser() = scope.launch(worker) {
+        _browser.value = resolveBrowser()
+        _browserChecked.value = true
+    }
+
+    private val _browserChecked = MutableStateFlow(false)
+    /** Whether [browser] was asked at least once by [refreshBrowser]: until then null means "not known yet". */
+    val browserChecked: StateFlow<Boolean> = _browserChecked.asStateFlow()
+
     /** The sheet closed: the next search asks the system again (LOGIKA §8.3). */
     fun forgetShortcuts() = scope.launch(worker) { shortcutCache = null }
 

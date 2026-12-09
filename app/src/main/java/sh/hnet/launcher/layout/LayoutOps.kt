@@ -347,6 +347,12 @@ object LayoutOps {
             folder.copy(items = rest.toMutableList().apply { add(index.coerceIn(0, rest.size), moving) })
         })
 
+    /**
+     * How many icons the dock takes (owner, 9 Dec 2026): no setting – the icons spread evenly anyway – and the same
+     * whatever the grid, as many as the widest grid's row (6 columns), so changing columns never takes dock icons away.
+     */
+    const val DOCK_CAPACITY = 6
+
     /** Pages left empty go, except the first (SPEC §4.1). */
     fun dropEmptyPages(grid: Grid): Grid {
         val kept = grid.pages.filterIndexed { index, page -> index == 0 || page.items.isNotEmpty() }
@@ -395,8 +401,8 @@ object LayoutOps {
      * The starting layout (LOGIKA §14.4, [D3]): [dock] in the dock and [firstRow] in the first row of page 1, as many
      * as fit. Ids from 1.
      */
-    fun starting(columns: Int, rows: Int, dock: List<AppKey>, firstRow: List<AppKey>): Layout {
-        var id = 1L
+    fun starting(columns: Int, rows: Int, dock: List<AppKey>, firstRow: List<AppKey>, firstId: Long = 1L): Layout {
+        var id = firstId
         val dockItems = dock.map { AppItem(id++, it) }
         val row = firstRow.take(columns).mapIndexed { x, app -> Placed(AppItem(id++, app), x, 0) }
         return Layout(nextId = id, grids = mapOf(Layout.COMPACT to Grid(columns, rows, listOf(Page(row)))), dock = dockItems)

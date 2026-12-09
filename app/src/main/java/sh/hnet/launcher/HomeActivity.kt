@@ -14,6 +14,10 @@ import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import sh.hnet.launcher.ui.components.LocalIconShape
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -68,14 +72,20 @@ class HomeActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this) {}
         setContent {
             LauncherTheme {
-                HomeScreen(
-                    blurSupported = blurSupported.value,
-                    darkText = darkText.value,
-                    homePresses = homePresses,
-                    onWindowBlur = { window.setBackgroundBlurRadius(it) },
-                    onSheetOver = ::setLightBars,
-                    onOpenSettings = ::openSettings,
-                )
+                // The shape is known before the first icon is drawn: nothing changes shape at a cold start
+                val shape by app.preferences.iconShape.collectAsStateWithLifecycle(null)
+                shape?.let { current ->
+                    CompositionLocalProvider(LocalIconShape provides current) {
+                        HomeScreen(
+                            blurSupported = blurSupported.value,
+                            darkText = darkText.value,
+                            homePresses = homePresses,
+                            onWindowBlur = { window.setBackgroundBlurRadius(it) },
+                            onSheetOver = ::setLightBars,
+                            onOpenSettings = ::openSettings,
+                        )
+                    }
+                }
             }
         }
     }

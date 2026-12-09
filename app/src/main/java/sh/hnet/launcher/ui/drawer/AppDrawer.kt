@@ -98,7 +98,9 @@ import sh.hnet.launcher.ui.home.MergeHalo
 import sh.hnet.launcher.layout.AppItem
 import sh.hnet.launcher.layout.FolderItem
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.semantics.contentDescription
 import sh.hnet.launcher.ui.components.rememberMenuState
 import sh.hnet.launcher.ui.components.MAIN_ACTION_CLEARANCE
@@ -158,6 +160,8 @@ fun AppDrawer(
     /** The drawer's folders per profile (SPEC §6.7), and opening one from its cell. */
     drawerFolders: Map<Profile, List<FolderItem>>,
     onOpenFolder: (FolderItem, Rect, Profile) -> Unit,
+    /** The home screen's icon size (SPEC §4.2: the drawer uses the same), so a dragged icon keeps its size. */
+    iconSize: Dp,
     modifier: Modifier = Modifier,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -303,97 +307,101 @@ fun AppDrawer(
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val cellWidth = (maxWidth - SIDE_MARGIN * 2) / columns
-        val iconSize = min(56.dp, cellWidth - 12.dp)
+        // A cell fits the icon, its gap and one line at any icon size and font scale
+        val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+        val cellHeight = maxOf(CELL_HEIGHT, iconSize + 6.dp + lineHeight + 16.dp)
         val bottom = WindowInsets.ime.union(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
         val listPadding = PaddingValues(start = SIDE_MARGIN, end = SIDE_MARGIN, bottom = bottom + 16.dp)
         val imeVisible = WindowInsets.isImeVisible
 
-        Column(Modifier.fillMaxSize()) {
-            // The handle: dragging it moves the sheet
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(24.dp)
-                    .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) }),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                Box(Modifier.padding(top = 10.dp).size(32.dp, 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant))
-            }
-            SearchField(
-                query = query,
-                hint = stringResource(if (mode == SheetMode.SEARCH) R.string.hint_search else R.string.hint_search_apps),
-                onSearch = enter,
-                modifier = Modifier.padding(horizontal = 16.dp).focusRequester(focus),
-            )
-            if (hasWork && mode == SheetMode.DRAWER) {
-                ProfileSwitch(profile, onChoose = { chosen = it }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
-            }
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.weight(1f)) {
-                val results = found
-                val workList = mode == SheetMode.DRAWER && profile == Profile.WORK
-                when {
-                    // A paused work profile: the family's empty state and Resume (SPEC §6.5)
-                    workList && workPaused && !searching -> {
-                        EmptyState(R.drawable.ic_work_off, stringResource(R.string.msg_work_paused), Modifier.padding(bottom = bottom + MAIN_ACTION_CLEARANCE))
-                        if (!imeVisible) MainActionButton(
-                            R.drawable.ic_play_circle,
-                            stringResource(R.string.button_resume_work),
-                            onClick = { onPause(Profile.WORK, false) },
-                            modifier = Modifier.align(Alignment.BottomCenter).mainActionPlace(),
-                        )
-                    }
-                    // Only for this very query: an older query's emptiness doesn't flash while the new results come
-                    searching && results != null && results.query == text && results.profiles == searched && web.isEmpty() && results.isEmpty -> EmptyState(
-                        R.drawable.ic_launcher_monochrome,
-                        stringResource(R.string.msg_no_results, text.trim()),
-                        Modifier.padding(bottom = bottom),
-                        iconSize = 108.dp,
-                    )
-                    searching -> SearchResultsGrid(
-                        web = web,
-                        browser = browser,
-                        engine = engine,
-                        // Results of the other profile never show for this one (the switch while text is typed)
-                        found = results?.takeIf { it.profiles == searched } ?: SearchFound(text, searched, emptyList(), emptyList()),
-                        apps = { byKey[it] },
-                        columns = columns,
-                        iconSize = iconSize,
-                        // The app Enter opens: in the drawer, and in the search sheet when there is no Internet row
-                        highlightFirstApp = mode == SheetMode.DRAWER || web.isEmpty(),
-                        contentPadding = listPadding,
-                        scroll = resultsScroll,
-                        onWeb = onWeb,
-                        onOpen = { entry, bounds -> onOpen(entry, bounds, true) },
-                        onOpenShortcut = onOpenShortcut,
-                    )
-                    // The search sheet stays empty until something is typed (SPEC §9.2)
-                    mode == SheetMode.SEARCH -> Unit
-                    else -> {
-                        AllApps(
-                            entries = listEntries,
-                            order = order,
-                            onOpenFolder = { folder, bounds -> onOpenFolder(folder, bounds, profile) },
-                            recent = recent.filter { it.key.profile == profile },
-                            columns = columns,
-                            cellWidth = cellWidth,
-                            iconSize = iconSize,
-                            highlightedLetter = highlightedLetter,
-                            onLetter = { highlightedLetter = it },
-                            // The work list keeps room under its last row for Pause
-                            state = if (workList) workGridState else gridState,
-                            contentPadding = if (workList) PaddingValues(start = SIDE_MARGIN, end = SIDE_MARGIN, bottom = bottom + MAIN_ACTION_CLEARANCE) else listPadding,
-                            scroll = sheetScroll,
-                            onOpen = { entry, bounds -> onOpen(entry, bounds, false) },
-                        )
-                        // Not over the keyboard: the pill comes back when it goes
-                        if (workList && !imeVisible) {
-                            MainActionButton(
-                                R.drawable.ic_pause_circle,
-                                stringResource(R.string.button_pause_work),
-                                onClick = { onPause(Profile.WORK, true) },
+        CompositionLocalProvider(LocalCellHeight provides cellHeight) {
+            Column(Modifier.fillMaxSize()) {
+                // The handle: dragging it moves the sheet
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(24.dp)
+                        .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) }),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Box(Modifier.padding(top = 10.dp).size(32.dp, 4.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurfaceVariant))
+                }
+                SearchField(
+                    query = query,
+                    hint = stringResource(if (mode == SheetMode.SEARCH) R.string.hint_search else R.string.hint_search_apps),
+                    onSearch = enter,
+                    modifier = Modifier.padding(horizontal = 16.dp).focusRequester(focus),
+                )
+                if (hasWork && mode == SheetMode.DRAWER) {
+                    ProfileSwitch(profile, onChoose = { chosen = it }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.weight(1f)) {
+                    val results = found
+                    val workList = mode == SheetMode.DRAWER && profile == Profile.WORK
+                    when {
+                        // A paused work profile: the family's empty state and Resume (SPEC §6.5)
+                        workList && workPaused && !searching -> {
+                            EmptyState(R.drawable.ic_work_off, stringResource(R.string.msg_work_paused), Modifier.padding(bottom = bottom + MAIN_ACTION_CLEARANCE))
+                            if (!imeVisible) MainActionButton(
+                                R.drawable.ic_play_circle,
+                                stringResource(R.string.button_resume_work),
+                                onClick = { onPause(Profile.WORK, false) },
                                 modifier = Modifier.align(Alignment.BottomCenter).mainActionPlace(),
                             )
+                        }
+                        // Only for this very query: an older query's emptiness doesn't flash while the new results come
+                        searching && results != null && results.query == text && results.profiles == searched && web.isEmpty() && results.isEmpty -> EmptyState(
+                            R.drawable.ic_launcher_monochrome,
+                            stringResource(R.string.msg_no_results, text.trim()),
+                            Modifier.padding(bottom = bottom),
+                            iconSize = 108.dp,
+                        )
+                        searching -> SearchResultsGrid(
+                            web = web,
+                            browser = browser,
+                            engine = engine,
+                            // Results of the other profile never show for this one (the switch while text is typed)
+                            found = results?.takeIf { it.profiles == searched } ?: SearchFound(text, searched, emptyList(), emptyList()),
+                            apps = { byKey[it] },
+                            columns = columns,
+                            iconSize = iconSize,
+                            // The app Enter opens: in the drawer, and in the search sheet when there is no Internet row
+                            highlightFirstApp = mode == SheetMode.DRAWER || web.isEmpty(),
+                            contentPadding = listPadding,
+                            scroll = resultsScroll,
+                            onWeb = onWeb,
+                            onOpen = { entry, bounds -> onOpen(entry, bounds, true) },
+                            onOpenShortcut = onOpenShortcut,
+                        )
+                        // The search sheet stays empty until something is typed (SPEC §9.2)
+                        mode == SheetMode.SEARCH -> Unit
+                        else -> {
+                            AllApps(
+                                entries = listEntries,
+                                order = order,
+                                onOpenFolder = { folder, bounds -> onOpenFolder(folder, bounds, profile) },
+                                recent = recent.filter { it.key.profile == profile },
+                                columns = columns,
+                                cellWidth = cellWidth,
+                                iconSize = iconSize,
+                                highlightedLetter = highlightedLetter,
+                                onLetter = { highlightedLetter = it },
+                                // The work list keeps room under its last row for Pause
+                                state = if (workList) workGridState else gridState,
+                                contentPadding = if (workList) PaddingValues(start = SIDE_MARGIN, end = SIDE_MARGIN, bottom = bottom + MAIN_ACTION_CLEARANCE) else listPadding,
+                                scroll = sheetScroll,
+                                onOpen = { entry, bounds -> onOpen(entry, bounds, false) },
+                            )
+                            // Not over the keyboard: the pill comes back when it goes
+                            if (workList && !imeVisible) {
+                                MainActionButton(
+                                    R.drawable.ic_pause_circle,
+                                    stringResource(R.string.button_pause_work),
+                                    onClick = { onPause(Profile.WORK, true) },
+                                    modifier = Modifier.align(Alignment.BottomCenter).mainActionPlace(),
+                                )
+                            }
                         }
                     }
                 }
@@ -567,7 +575,7 @@ internal fun AppCell(
     }
     Column(
         modifier
-            .height(CELL_HEIGHT)
+            .height(LocalCellHeight.current)
             .clip(shape)
             // The held cell, and the result Enter opens (SPEC §9.3, §10.2)
             .then(if (selected || menu) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, shape) else Modifier)
@@ -622,6 +630,9 @@ internal fun AppCell(
     }
 }
 
+/** The drawer's cell height for the icon size in use (at least [CELL_HEIGHT]). */
+private val LocalCellHeight = compositionLocalOf { CELL_HEIGHT }
+
 /** An entry of the drawer's list: a loose app or a drawer folder. */
 sealed interface DrawerEntry {
     val label: String
@@ -658,7 +669,7 @@ private fun DrawerFolderCell(entry: DrawerEntry.Folder, iconSize: Dp, highlighte
     val description = stringResource(R.string.content_description_folder, entry.folder.name, entry.previews.size)
     Column(
         Modifier
-            .height(CELL_HEIGHT)
+            .height(LocalCellHeight.current)
             .clip(RoundedCornerShape(20.dp))
             .clickable { onOpen(entry.folder, bounds) }
             .semantics { contentDescription = description },

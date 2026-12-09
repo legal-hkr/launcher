@@ -181,4 +181,12 @@ class LayoutOpsTest {
         val start = layout(4, 5, listOf(Placed(FolderItem(id++, "", listOf(a, b)), 0, 0)))
         assertEquals(b, LayoutOps.removeWhere(start) { it == a }.at(0, 0, 0))
     }
+
+    @Test
+    fun aStartingLayoutAfterAnOldOneUsesNewIds() {
+        val fresh = LayoutOps.starting(4, 5, listOf(app("phone")), listOf(app("a"), app("b")), firstId = 40)
+        val ids = fresh.dock.map { it.id } + fresh.grid().pages.flatMap { page -> page.items.map { it.item.id } }
+        assertEquals(listOf(40L, 41L, 42L), ids)
+        assertEquals(43L, fresh.nextId)
+    }
 }

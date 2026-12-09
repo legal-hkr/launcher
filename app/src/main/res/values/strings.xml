@@ -122,4 +122,40 @@
     <string name="label_apache_license" translatable="false">Apache License 2.0</string>
     <string name="title_about_source">Source code</string>
     <string name="msg_about_privacy">Launcher has no access to the Internet. The home screen’s layout and settings stay on the phone. No account, no analytics, no other service.</string>
+    <string name="title_home_screen">Home screen</string>
+    <string name="desc_home_screen_summary">Grid %1$d × %2$d, search</string>
+    <string name="desc_home_screen_summary_no_search">Grid %1$d × %2$d</string>
+    <string name="title_icons">Icons</string>
+    <string name="desc_icons_shape">Shape: %1$s</string>
+    <string name="title_group_layout">Layout</string>
+    <string name="title_group_behavior">Behavior</string>
+    <string name="title_columns">Columns</string>
+    <string name="title_rows">Rows</string>
+    <string name="title_icon_size">Icon size</string>
+    <string name="label_small">Small</string>
+    <string name="label_medium">Medium</string>
+    <string name="label_large">Large</string>
+    <string name="title_labels">Labels</string>
+    <string name="title_two_line_labels">Two-line labels</string>
+    <string name="title_search_field">Search field</string>
+    <string name="desc_search_field">Internet, apps and shortcuts</string>
+    <string name="title_search_engine">Search engine</string>
+    <string name="label_engine_duckduckgo" translatable="false">DuckDuckGo</string>
+    <string name="label_engine_browser">Browser’s</string>
+    <string name="title_web_search_unavailable">Internet search – unavailable</string>
+    <string name="desc_web_search_unavailable">The default browser doesn’t accept searches. The field searches only apps and shortcuts.</string>
+    <string name="desc_web_search_no_browser">There’s no default browser. The field searches only apps and shortcuts.</string>
+    <string name="title_new_apps">New apps on the home screen</string>
+    <string name="title_wallpaper_scroll">Wallpaper moves with pages</string>
+    <string name="title_swipe_down">Swipe down</string>
+    <string name="desc_swipe_down_search">Opens search</string>
+    <string name="title_reset_layout">Reset layout</string>
+    <string name="title_reset_layout_dialog">Reset the layout?</string>
+    <string name="desc_reset_layout">Pages and the dock return to the starting layout. Widgets are removed.</string>
+    <string name="button_reset">Reset</string>
+    <string name="title_shape">Shape</string>
+    <string name="label_shape_circle">Circle</string>
+    <string name="label_shape_pixel_circle">Pixelated</string>
+    <string name="label_shape_square">Square</string>
+    <string name="label_shape_slanted">Slanted</string>
 </resources>

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import sh.hnet.launcher.Preferences
 import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.apps.DefaultApps
 import sh.hnet.launcher.apps.AppKey
 import sh.hnet.launcher.apps.AppRepository
 import sh.hnet.launcher.apps.PackageEvent
@@ -84,6 +85,31 @@ class HomeModel(
 
     /** Writes a change still waiting (the home screen goes to the background). */
     fun flush() = store.flush()
+
+    /** Settings › Home screen › Columns and Rows (SPEC §15.2, LOGIKA [D1]): the one layout rebuilt for the new grid. */
+    fun resizeGrid(columns: Int, rows: Int) {
+        val current = _layout.value ?: return
+        val grid = LayoutOps.grid(current) ?: return
+        if (grid.columns == columns && grid.rows == rows) return
+        set(current.copy(grids = current.grids + (Layout.COMPACT to LayoutOps.resize(grid, columns, rows))))
+    }
+
+    /**
+     * Settings › Home screen › Reset layout (SPEC §15.2): pages and the dock as at the start, in the grid in use; the
+     * drawer's folders stay (they aren't the home screen). New ids follow the old ones, so none is used twice.
+     */
+    fun resetLayout() {
+        scope.launch(Dispatchers.Main) {
+            apps.apps.first { it.loaded }
+            val defaults = apps.defaultApps()
+            // After the only suspension: the layout, the apps and the ids as they are now (package events, new apps
+            // or a drawer folder change while the default apps were asked are kept, not overwritten)
+            val current = _layout.value ?: return@launch
+            val grid = LayoutOps.grid(current) ?: return@launch
+            val fresh = startingFrom(defaults, apps.apps.value.of(Profile.MAIN), grid.columns, grid.rows, current.nextId)
+            set(fresh.copy(drawerFolders = current.drawerFolders))
+        }
+    }
 
     /** [entry] in the first free cell (SPEC §10.2 Add to home screen); the page it went to, from 1. */
     fun addToHome(entry: AppEntry): Int? {
@@ -284,16 +310,16 @@ class HomeModel(
      * The starting layout (LOGIKA §14.4, [D3]): the default phone, SMS, browser and camera in the dock; the family's
      * Kalendarz, Galeria, Muzyka and Kontakty in the first row of page 1, filled up with other apps A–Ż.
      */
-    private suspend fun starting(main: List<AppEntry>): Layout {
-        val defaults = apps.defaultApps()
+    private suspend fun starting(main: List<AppEntry>): Layout = startingFrom(apps.defaultApps(), main, startingColumns(), ROWS, 1L)
+
+    private fun startingFrom(defaults: DefaultApps, main: List<AppEntry>, columns: Int, rows: Int, firstId: Long): Layout {
         fun first(packageName: String?): AppKey? = packageName?.let { name -> main.firstOrNull { it.key.packageName == name }?.key }
         val dock = listOf(defaults.phone, defaults.sms, defaults.browser, defaults.camera).mapNotNull(::first).distinct()
-        val columns = startingColumns()
         val family = FAMILY.mapNotNull(::first).filter { it !in dock }
         val collator = Collator.getInstance(context.resources.configuration.locales[0])
         val others = main.filter { it.key !in dock && it.key !in family }.sortedWith { a, b -> collator.compare(a.label, b.label) }.map { it.key }
         // The first row: the family's four, filled up to four with others (LOGIKA §14.4)
-        return LayoutOps.starting(columns, ROWS, dock, (family + others).take(FIRST_ROW))
+        return LayoutOps.starting(columns, rows, dock, (family + others).take(FIRST_ROW), firstId)
     }
 
     /** 4 columns up to 411 dp of width, 5 from 412 dp (SPEC §4.1); a setting from stage 2c. */

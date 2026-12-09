@@ -107,7 +107,7 @@ class FolderGeometry {
 /** The panel's grid (SPEC §8.3): 4 columns, cells as the drawer's, 4 rows in view and the rest scrolled. */
 private const val COLUMNS = 4
 private const val ROWS_IN_VIEW = 4
-private val CELL_HEIGHT = 92.dp
+private val MIN_CELL_HEIGHT = 92.dp
 /** The header holds the name or the field that edits it, both in the same height: the grid under it never moves. */
 private val HEADER_HEIGHT = 72.dp
 
@@ -144,6 +144,9 @@ fun FolderPanel(
     }
     // However the panel goes (Back, Home, an app opened from it), a typed name is kept (SPEC §8.4)
     DisposableEffect(folder.id) { onDispose { save() } }
+    // A cell fits the icon, its gap and one line at any icon size and font scale
+    val lineHeight = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+    val cellHeight = maxOf(MIN_CELL_HEIGHT, iconSize + 6.dp + lineHeight + 16.dp)
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     BoxWithConstraints(
         Modifier
@@ -160,7 +163,7 @@ fun FolderPanel(
     ) {
         val width = min(maxWidth - 32.dp, 360.dp)
         val rows = ceil(folder.items.size / COLUMNS.toFloat()).toInt().coerceAtLeast(1)
-        val height = HEADER_HEIGHT + 8.dp + CELL_HEIGHT * minOf(rows, ROWS_IN_VIEW) + 16.dp
+        val height = HEADER_HEIGHT + 8.dp + cellHeight * minOf(rows, ROWS_IN_VIEW) + 16.dp
         val widthPx = with(density) { width.toPx() }
         val heightPx = with(density) { height.toPx() }
         val maxPx = with(density) { maxHeight.toPx() }
@@ -203,7 +206,7 @@ fun FolderPanel(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(CELL_HEIGHT * minOf(rows, ROWS_IN_VIEW))
+                        .height(cellHeight * minOf(rows, ROWS_IN_VIEW))
                         .verticalScroll(rememberScrollState()),
                 ) {
                     val cellWidth = width / COLUMNS
@@ -214,11 +217,11 @@ fun FolderPanel(
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(CELL_HEIGHT * ceil((folder.items.size) / COLUMNS.toFloat()).toInt().coerceAtLeast(1))
+                            .height(cellHeight * ceil((folder.items.size) / COLUMNS.toFloat()).toInt().coerceAtLeast(1))
                             .onGloballyPositioned {
                                 geometry.grid = it.boundsInWindow().topLeft
                                 geometry.cellWidth = it.size.width / COLUMNS.toFloat()
-                                geometry.cellHeight = with(density) { CELL_HEIGHT.toPx() }
+                                geometry.cellHeight = with(density) { cellHeight.toPx() }
                             },
                     ) {
                         folder.items.forEach { item ->
@@ -227,13 +230,13 @@ fun FolderPanel(
                                 val index = shown.indexOf(item).let { if (it < 0) folder.items.indexOf(item) else it }
                                 val position = if (slot != null && index >= slot && item.id != dragged) index + 1 else index
                                 val x = slideTo(cellWidth * (position % COLUMNS), item.id)
-                                val y = slideTo(CELL_HEIGHT * (position / COLUMNS), item.id)
+                                val y = slideTo(cellHeight * (position / COLUMNS), item.id)
                                 val entry = (item as? AppItem)?.let { apps(it.app) }
                                 if (entry != null) {
                                     Box(
                                         Modifier
                                             .offset { IntOffset(x.roundToPx(), y.roundToPx()) }
-                                            .size(cellWidth, CELL_HEIGHT)
+                                            .size(cellWidth, cellHeight)
                                             .graphicsLayer { alpha = if (hidden) 0f else 1f },
                                         contentAlignment = Alignment.Center,
                                     ) {

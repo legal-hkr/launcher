@@ -26,15 +26,30 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.RoundedPolygon
+import sh.hnet.launcher.IconShape
 import sh.hnet.launcher.LauncherApplication
+import androidx.compose.runtime.staticCompositionLocalOf
 import sh.hnet.launcher.apps.AppEntry
 import sh.hnet.launcher.apps.Profile
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.icons.IconCache
 
-/** The icon shape for every icon (SPEC §4.2); a setting from stage 2, Circle until then. */
+/** The icon shape chosen in Settings › Icons, for every icon, folder and halo (SPEC §4.2); provided by each activity. */
+val LocalIconShape = staticCompositionLocalOf { IconShape.CIRCLE }
+
+/** A shape's polygon (M3 Expressive's `MaterialShapes`). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-val iconShapePolygon: RoundedPolygon get() = MaterialShapes.Circle
+val IconShape.polygon: RoundedPolygon
+    get() = when (this) {
+        IconShape.CIRCLE -> MaterialShapes.Circle
+        IconShape.PIXEL_CIRCLE -> MaterialShapes.PixelCircle
+        IconShape.SQUARE -> MaterialShapes.Square
+        IconShape.SLANTED -> MaterialShapes.Slanted
+    }
+
+/** The polygon of the shape in use. */
+val iconShapePolygon: RoundedPolygon
+    @Composable get() = LocalIconShape.current.polygon
 
 @Composable
 private fun iconCache(): IconCache = (LocalContext.current.applicationContext as LauncherApplication).icons

@@ -36,6 +36,7 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -150,6 +151,9 @@ class HomeGeometry {
     var iconPx = 0f
     var labelPx = 0f
     var gapPx = 0f
+
+    /** One line of a label (a folder's cells always have one). */
+    var linePx = 0f
 }
 
 /**
@@ -320,8 +324,9 @@ private fun PageCells(
                         .graphicsLayer { alpha = if (hidden) 0f else 1f },
                     contentAlignment = Alignment.Center,
                 ) {
-                    // The label is the cell's width less 8 dp (SPEC §4.3)
-                    HomeItem(placed.item, DragSource.PAGE, index, iconSize, labelWidth = cellWidth - 8.dp, editing, apps, onOpen, onOpenFolder)
+                    // The label is the cell's width less 8 dp (SPEC §4.3); without labels the icon stands alone in the middle
+                    val labelWidth = if (LocalLabelLines.current > 0) cellWidth - 8.dp else null
+                    HomeItem(placed.item, DragSource.PAGE, index, iconSize, labelWidth, editing, apps, onOpen, onOpenFolder)
                 }
             }
         }
@@ -396,6 +401,9 @@ internal fun MergeHalo(active: Boolean, iconSize: Dp) {
     }
 }
 
+/** How many lines the labels on the pages take (Settings › Home screen, SPEC §4.3): 0 hidden, 1, or 2. */
+val LocalLabelLines = compositionLocalOf { 1 }
+
 /**
  * A folder on the home screen (SPEC §8.2): its icon with previews, its name under it in the pages (no label when it
  * has none, the row kept). A tap opens it; it has no menu: a long press and a move drags it at once.
@@ -459,7 +467,9 @@ private fun HomeFolder(
             Text(
                 folder.name,
                 style = text.style(MaterialTheme.typography.bodySmall, density),
-                maxLines = 1,
+                // Always as many lines high as set: every icon of a row stands at the same height
+                maxLines = LocalLabelLines.current,
+                minLines = LocalLabelLines.current,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.width(labelWidth),
@@ -531,7 +541,9 @@ private fun HomeIcon(item: AppItem, source: DragSource, page: Int?, entry: AppEn
             Text(
                 entry.label,
                 style = text.style(MaterialTheme.typography.bodySmall, density),
-                maxLines = 1,
+                // Always as many lines high as set: every icon of a row stands at the same height
+                maxLines = LocalLabelLines.current,
+                minLines = LocalLabelLines.current,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.width(labelWidth),

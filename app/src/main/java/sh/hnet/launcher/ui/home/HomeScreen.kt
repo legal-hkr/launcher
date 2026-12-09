@@ -117,6 +117,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import sh.hnet.launcher.LauncherApplication
+import sh.hnet.launcher.IconSize
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
 import sh.hnet.launcher.apps.Profile
@@ -137,6 +138,9 @@ private const val LAUNCH_SETTLE_MS = 1000L
 
 /** The smallest icon, at the largest font scale on the shortest window. */
 private val MIN_ICON = 32.dp
+
+/** Edit mode's buttons (SPEC §7.1), in place of the dock (and the field). */
+private val EDIT_ROW = 56.dp
 
 /** A pull down on the home screen this long opens search (SPEC §4.8). */
 private val PULL_FOR_SEARCH = 64.dp
@@ -210,6 +214,13 @@ fun HomeScreen(
     val query = rememberTextFieldState()
     val drawer = remember { DrawerState(scope, spec, onClosing = { hideKeyboard() }, onReset = { query.clearText() }) }
     val browser by app.apps.browser.collectAsStateWithLifecycle()
+    // Settings › Home screen (SPEC §15.2)
+    val iconSizeChoice by app.preferences.iconSize.collectAsStateWithLifecycle(IconSize.MEDIUM)
+    val labelsOn by app.preferences.labels.collectAsStateWithLifecycle(true)
+    val twoLines by app.preferences.twoLineLabels.collectAsStateWithLifecycle(false)
+    val searchFieldOn by app.preferences.searchField.collectAsStateWithLifecycle(true)
+    val swipeDown by app.preferences.swipeDown.collectAsStateWithLifecycle(false)
+    val labelLines = if (!labelsOn) 0 else if (twoLines) 2 else 1
     val engine by app.preferences.searchEngine.collectAsStateWithLifecycle(SearchEngine.DUCKDUCKGO)
     val recentEnabled by app.preferences.recentEnabled.collectAsStateWithLifecycle(true)
     val keyboardAtOnce by app.preferences.keyboardAtOnce.collectAsStateWithLifecycle(false)
@@ -569,7 +580,7 @@ fun HomeScreen(
                     }
                 }
             }
-            if (dragged.source != DragSource.DOCK && others.size >= DOCK_MAX) return DropTarget.Dock(null)
+            if (dragged.source != DragSource.DOCK && others.size >= LayoutOps.DOCK_CAPACITY) return DropTarget.Dock(null)
             val slot = geometry.dock.width / (others.size + 1)
             return DropTarget.Dock(((finger.x - geometry.dock.left) / slot).toInt().coerceIn(0, others.size))
         }
@@ -796,7 +807,8 @@ fun HomeScreen(
                 if (folderId != null && item != null && folderProgress.targetValue > 0f) {
                     if (fromDrawerFolder != null) app.home.drawerReorder(fromDrawerFolder, folderId, item.id, target.index) else app.home.reorder(folderId, item.id, target.index)
                     val cell = folderGeometry.cellAt(target.index)
-                    val to = Offset(cell.center.x - geometry.iconPx / 2, cell.top + (cell.height - geometry.iconPx - geometry.gapPx - geometry.labelPx) / 2)
+                    // A folder's cell has its own label: one line under a 6 dp gap, whatever the pages' labels are
+                    val to = Offset(cell.center.x - geometry.iconPx / 2, cell.top + (cell.height - geometry.iconPx - with(density) { 6.dp.toPx() } - geometry.linePx) / 2)
                     settle(to, 1f, item.id)
                 } else {
                     back()
@@ -834,18 +846,34 @@ fun HomeScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 4.dp
         val travelPx = with(density) { (maxHeight - top).toPx() }
-        // The icon size (SPEC §4.2): 56 dp, but no wider than the cell less 12 dp, and small enough that icon, gap and
-        // label fit a row at the font scale in use; the dock and the drawer use the same
+        // The icon size (SPEC §4.2): as set (48, 56 or 64 dp), but no wider than the cell less 12 dp, and small enough
+        // that icon, gap and labels fit a row at the font scale in use; the dock and the drawer use the same
         val columns = grid?.columns ?: 4
         val rows = grid?.rows ?: 5
         val insets = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val labelHeight = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
-        val fixed = insets + 8.dp + 16.dp + 6.dp + 24.dp + 24.dp + 56.dp + 12.dp
-        val byHeight = (maxHeight - fixed - (6.dp + labelHeight) * rows) / (rows + 1)
-        val iconSize = minOf(56.dp, (maxWidth - 24.dp) / columns - 12.dp, byHeight).coerceAtLeast(MIN_ICON)
+        // Without the search field its 56 dp and the 24 dp over it go to the grid
+        val fixed = insets + 8.dp + 16.dp + 6.dp + 24.dp + (if (searchFieldOn) 24.dp + 56.dp else 0.dp) + 12.dp
+        // As wide as a cell less 12 dp, and as a dock slot less 8 dp (SPEC §5.3): a full dock of 6 on a narrow phone
+        // makes all icons a little smaller rather than touching (the same size everywhere, SPEC §5.1)
+        val dockCount = layout?.dock?.size ?: 0
+        val byWidth = minOf((maxWidth - 24.dp) / columns - 12.dp, if (dockCount > 0) (maxWidth - 24.dp) / dockCount - 8.dp else maxWidth)
+        fun sizeFor(lines: Int): Dp {
+            val labels = ((if (lines > 0) 6.dp else 0.dp) + labelHeight * lines) * rows
+            // The dock's row is one more icon high; without the field it is at least edit mode's 56 dp buttons, so
+            // the pages don't jump when the mode starts
+            val shared = minOf(iconSizeChoice.dp.dp, byWidth, (maxHeight - fixed - labels) / (rows + 1))
+            return if (searchFieldOn || shared >= EDIT_ROW) shared else minOf(iconSizeChoice.dp.dp, byWidth, (maxHeight - fixed - EDIT_ROW - labels) / rows)
+        }
+        // Labels give way before icons get too small (many rows, two lines, a large font): two lines become one, then none
+        val shownLines = (labelLines downTo 0).firstOrNull { sizeFor(it) >= MIN_ICON } ?: 0
+        val iconSize = sizeFor(shownLines).coerceAtLeast(MIN_ICON)
+        val labelGap = if (shownLines > 0) 6.dp else 0.dp
+        val bottomRow = if (searchFieldOn) iconSize else maxOf(iconSize, EDIT_ROW)
         geometry.iconPx = with(density) { iconSize.toPx() }
-        geometry.labelPx = with(density) { labelHeight.toPx() }
-        geometry.gapPx = with(density) { 6.dp.toPx() }
+        geometry.labelPx = with(density) { (labelHeight * shownLines).toPx() }
+        geometry.gapPx = with(density) { labelGap.toPx() }
+        geometry.linePx = with(density) { labelHeight.toPx() }
         drawer.travelPx = travelPx
 
         // The home screen: blurs, shrinks and fades as the drawer opens (only fades without blur)
@@ -863,7 +891,8 @@ fun HomeScreen(
                         drawer.startDrag()
                     },
                     onDragStopped = { velocity ->
-                        val pulledDown = !drawer.isOpen && (pulled >= pullForSearchPx || (pulled > 0f && velocity > flingPx))
+                        // Swipe down opens search unless turned off (SPEC §4.8, Settings › Home screen)
+                        val pulledDown = swipeDown && !drawer.isOpen && (pulled >= pullForSearchPx || (pulled > 0f && velocity > flingPx))
                         pulled = 0f
                         if (pulledDown) drawer.openSearch() else drawer.settle(velocity, flingPx)
                     },
@@ -885,7 +914,7 @@ fun HomeScreen(
         ) {
             // SPEC §4.1, from the top: the status bar, 8 dp, the grid; from the bottom: the navigation bar, 12 dp, the
             // field, 24 dp, the dock, 24 dp, the page indicator, 16 dp
-            CompositionLocalProvider(LocalWallpaperText provides WallpaperText(darkText), LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController) {
+            CompositionLocalProvider(LocalWallpaperText provides WallpaperText(darkText), LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalLabelLines provides shownLines) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     Spacer(Modifier.height(8.dp))
                     if (grid != null) {
@@ -919,18 +948,22 @@ fun HomeScreen(
                     Spacer(Modifier.height(24.dp))
                     if (editing) {
                         // Edit mode's row (SPEC §7.1); Widgets joins it with stage 3
-                        EditButtons(onWallpaper = openWallpaper, onSettings = onOpenSettings, height = iconSize + 24.dp + 56.dp)
+                        EditButtons(onWallpaper = openWallpaper, onSettings = onOpenSettings, height = bottomRow + if (searchFieldOn) 24.dp + 56.dp else 0.dp)
                     } else {
-                        Dock(
-                            layout?.dock.orEmpty(),
-                            iconSize,
-                            geometry,
-                            apps = { appList.find(it) },
-                            onOpen = { entry, bounds -> openApp(entry, bounds, false) },
-                            onOpenFolder = { folder, bounds -> openFolderAt(folder, bounds, docked = true) },
-                        )
-                        Spacer(Modifier.height(24.dp))
-                        SearchField(onClick = { drawer.openSearch() }, modifier = Modifier.padding(horizontal = 16.dp))
+                        Box(Modifier.height(bottomRow), contentAlignment = Alignment.Center) {
+                            Dock(
+                                layout?.dock.orEmpty(),
+                                iconSize,
+                                geometry,
+                                apps = { appList.find(it) },
+                                onOpen = { entry, bounds -> openApp(entry, bounds, false) },
+                                onOpenFolder = { folder, bounds -> openFolderAt(folder, bounds, docked = true) },
+                            )
+                        }
+                        if (searchFieldOn) {
+                            Spacer(Modifier.height(24.dp))
+                            SearchField(onClick = { drawer.openSearch() }, modifier = Modifier.padding(horizontal = 16.dp))
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                 }
@@ -986,6 +1019,7 @@ fun HomeScreen(
                         onPause = pauseProfile,
                         drawerFolders = layout?.drawerFolders.orEmpty(),
                         onOpenFolder = { folder, bounds, profile -> openFolderAt(folder, bounds, docked = false, drawerProfile = profile) },
+                        iconSize = iconSize,
                     )
                 }
             }
@@ -1120,7 +1154,6 @@ private const val EDGE_MS = 500L
 private const val REST_MS = 150L
 
 /** The dock's capacity until it becomes a setting (SPEC §5.1, 2c). */
-private const val DOCK_MAX = 5
 
 /** The dock takes a drop a little above and below its icons too. */
 private const val DOCK_SLACK_PX = 24f

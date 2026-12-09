@@ -12,6 +12,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import sh.hnet.launcher.BuildConfig
 import sh.hnet.launcher.LauncherApplication
 import sh.hnet.launcher.R
+import sh.hnet.launcher.layout.LayoutOps
+import sh.hnet.launcher.ui.components.LocalIconShape
 import sh.hnet.launcher.ui.components.ProblemCard
 import sh.hnet.launcher.ui.components.SettingsGroup
 import sh.hnet.launcher.ui.components.SettingsLinkRow
@@ -22,11 +24,11 @@ import sh.hnet.launcher.ui.components.SettingsPage
  * The Settings root, the bottom page of the settings' activity (SPEC §15.1). First, when another app is the home
  * screen, the family's problem card with the role request (SPEC §15.3, the family's neutral card with one action
  * rather than the SPEC's error card with two: a request without a dialog opens the system's page by itself). Then
- * Appearance (App drawer; Home screen and Icons come with stage 2), App (Default home screen, Language), Data
+ * Appearance (Home screen, Icons, App drawer), App (Default home screen, Language), Data
  * (Reset) and About on its own.
  */
 @Composable
-fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
+fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome: () -> Unit, onOpenIcons: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as LauncherApplication
     val version = BuildConfig.VERSION_NAME.removePrefix("v")
@@ -40,11 +42,24 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenLangu
     }
     val askRole = rememberHomeRoleAsk { home = HomeRole.isHeld(context) }
     val recent by app.preferences.recentEnabled.collectAsStateWithLifecycle(true)
+    val layout by app.home.layout.collectAsStateWithLifecycle()
+    val grid = layout?.let { LayoutOps.grid(it) }
+    val searchField by app.preferences.searchField.collectAsStateWithLifecycle(true)
     SettingsPage(title = stringResource(R.string.title_settings), onBack = onBack) {
         if (!home) {
             ProblemCard(R.drawable.ic_home, stringResource(R.string.title_not_home), stringResource(R.string.desc_not_home), action = stringResource(R.string.button_set), onAction = askRole)
         }
         SettingsGroup(stringResource(R.string.title_group_appearance)) {
+            row { shapes ->
+                // "Grid 4 × 5, search" (SPEC §15.1 without the dock's limit); the grid once the layout is read
+                val summary = grid?.let {
+                    stringResource(if (searchField) R.string.desc_home_screen_summary else R.string.desc_home_screen_summary_no_search, it.columns, it.rows)
+                }
+                SettingsNavigationRow(shapes, R.drawable.ic_home, stringResource(R.string.title_home_screen), summary, onClick = onOpenHome)
+            }
+            row { shapes ->
+                SettingsNavigationRow(shapes, R.drawable.ic_interests, stringResource(R.string.title_icons), stringResource(R.string.desc_icons_shape, shapeName(LocalIconShape.current)), onClick = onOpenIcons)
+            }
             row { shapes ->
                 SettingsNavigationRow(shapes, R.drawable.ic_apps, stringResource(R.string.title_app_drawer), if (recent) stringResource(R.string.title_recent) else null, onClick = onOpenDrawer)
             }
