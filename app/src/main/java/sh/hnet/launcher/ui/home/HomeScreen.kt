@@ -43,6 +43,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.flow.first
+import sh.hnet.launcher.layout.Grid
+import sh.hnet.launcher.layout.GridSolver
+import sh.hnet.launcher.layout.Landing
+import sh.hnet.launcher.layout.LayoutOps
+import sh.hnet.launcher.layout.Page
 import android.app.WallpaperManager
 import android.content.Intent
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -59,6 +80,7 @@ import sh.hnet.launcher.ui.components.LocalSnackbarLift
 import androidx.compose.runtime.CompositionLocalProvider
 import sh.hnet.launcher.ui.drawer.AppActions
 import sh.hnet.launcher.ui.drawer.LocalAppActions
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -139,8 +161,16 @@ fun HomeScreen(
     val appList by app.apps.apps.collectAsStateWithLifecycle()
     val layout by app.home.layout.collectAsStateWithLifecycle()
     val grid = layout?.grids?.get(Layout.COMPACT)
-    val pager = rememberPagerState { grid?.pages?.size ?: 1 }
+    // Edit mode (SPEC §7.1); and a page past the last one, made while a drag rests at the right edge (LOGIKA §11.6)
+    var editing by remember { mutableStateOf(false) }
+    var editBack by remember { mutableFloatStateOf(0f) }
+    var extraPage by remember { mutableStateOf(false) }
+    // After a drop on the page past the last one: the layout with it as a real page, which the screen must show first
+    var extraUntil by remember { mutableStateOf<Layout?>(null) }
+    val pager = rememberPagerState { (grid?.pages?.size ?: 1) + if (editing || extraPage) 1 else 0 }
     val menus = remember { OpenMenus() }
+    val geometry = remember { HomeGeometry() }
+    val drag = remember { DragState() }
     val wallpaperScroll by app.preferences.wallpaperScroll.collectAsStateWithLifecycle(true)
     val darkTextNow by rememberUpdatedState(darkText)
     val recentKeys by app.recents.apps.collectAsStateWithLifecycle()
@@ -176,8 +206,9 @@ fun HomeScreen(
     LaunchedEffect(Unit) {
         // Home on the home screen: first what is open closes; with nothing open, back to page 1 (SPEC §4.1)
         homePresses.collect { inFront ->
-            val somethingOpen = drawer.isOpen || menus.open > 0
+            val somethingOpen = drawer.isOpen || menus.open > 0 || editing
             menus.dismissAll()
+            editing = false
             when {
                 !inFront -> drawer.snapClosed()
                 somethingOpen -> drawer.close()
@@ -186,8 +217,25 @@ fun HomeScreen(
             }
         }
     }
+    // The pages shrink onto panels while something is dragged on the home screen (as Launcher3's spring-loaded state)
+    // and in edit mode; the wallpaper blurs under them as under the drawer (the owner, 9 Dec 2026)
+    val springLoaded = drag.active && !drawer.isOpen
+    val pageScale by animateFloatAsState(
+        when {
+            editing -> EDIT_SCALE + 0.05f * editBack
+            springLoaded -> SPRING_SCALE
+            else -> 1f
+        },
+        MaterialTheme.motionScheme.defaultSpatialSpec(),
+        label = "pages",
+    )
+    val shrink = ((1f - pageScale) / (1f - SPRING_SCALE)).coerceIn(0f, 1f)
+    // As Launcher3: a drag on the home screen brings an empty page past the last one at once, peeking at the side; it
+    // goes again after the drag unless something was dropped on it
+    LaunchedEffect(springLoaded) { if (springLoaded && !editing) extraPage = true }
+    val shrinkNow by rememberUpdatedState(shrink)
     LaunchedEffect(Unit) {
-        snapshotFlow { if (blur) (drawer.progress * blurPx).roundToInt() else 0 }.distinctUntilChanged().collect(onWindowBlur)
+        snapshotFlow { if (blur) (maxOf(drawer.progress, shrinkNow) * blurPx).roundToInt() else 0 }.distinctUntilChanged().collect(onWindowBlur)
     }
     LaunchedEffect(dark) {
         // Over the sheet the bars follow the theme; over the wallpaper, its hint for dark text (SPEC §4.4)
@@ -195,7 +243,8 @@ fun HomeScreen(
     }
     // After a committed Back the sheet leaves as the gesture left it (lower, smaller); the gesture's offset resets once it is closed
     LaunchedEffect(Unit) {
-        snapshotFlow { drawer.isOpen }.collect { open ->
+        // Not while an app dragged from the sheet is still held: its cell (a search result too) must stay
+        snapshotFlow { drawer.isOpen || drag.drag?.source == DragSource.DRAWER }.collect { open ->
             if (!open) {
                 backProgress = 0f
                 resetWhenHidden = false
@@ -225,6 +274,15 @@ fun HomeScreen(
         }
     }
     val backCommit = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    // Edit mode's Back: the page grows from 80 % toward 85 % with the gesture, then the mode ends (SPEC §7.1)
+    PredictiveBackHandler(enabled = editing && !drawer.isOpen) { events ->
+        try {
+            events.collect { editBack = it.progress }
+            editing = false
+        } finally {
+            editBack = 0f
+        }
+    }
     PredictiveBackHandler(enabled = drawer.isOpen) { events ->
         try {
             events.collect { backProgress = it.progress }
@@ -326,17 +384,33 @@ fun HomeScreen(
             app.home.problemShown()
         }
     }
-    // The wallpaper moves with the pages (SPEC §4.1), when so set
+    // The wallpaper moves with the pages (SPEC §4.1), when so set. As in Launcher3, it moves as if there were at least
+    // [PARALLAX_MIN_PAGES] pages, page 1 at its left edge: page 1 keeps the same view however many pages there are, and
+    // each page moves it by the same step. Only the real pages count (not the page past the last one during a drag, nor
+    // edit mode's "+" page); when a change of their number does move it (more pages than that), it glides there
+    // instead of jumping, while a scroll still moves it directly with the finger
+    val realPages by rememberUpdatedState(grid?.pages?.size ?: 1)
+    val glide = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(pager, wallpaperScroll) {
         val wallpapers = WallpaperManager.getInstance(context)
-        snapshotFlow { (pager.currentPage + pager.currentPageOffsetFraction) to pager.pageCount }.collect { (position, count) ->
-            val token = view.windowToken ?: return@collect
-            if (wallpaperScroll && count > 1) {
-                wallpapers.setWallpaperOffsetSteps(1f / (count - 1), 1f)
-                wallpapers.setWallpaperOffsets(token, (position / (count - 1)).coerceIn(0f, 1f), 0.5f)
+        val offset = Animatable(-1f)
+        var lastCount = -1
+        var glideUntil = 0L
+        snapshotFlow { (pager.currentPage + pager.currentPageOffsetFraction) to realPages }.collectLatest { (position, count) ->
+            val token = view.windowToken ?: return@collectLatest
+            val span = maxOf(count, PARALLAX_MIN_PAGES)
+            val target = if (wallpaperScroll) (position / (span - 1)).coerceIn(0f, 1f) else 0.5f
+            if (lastCount != count) {
+                if (lastCount != -1) glideUntil = SystemClock.uptimeMillis() + WALLPAPER_GLIDE_MS
+                lastCount = count
+                wallpapers.setWallpaperOffsetSteps(if (wallpaperScroll) 1f / (maxOf(count, PARALLAX_MIN_PAGES) - 1) else 0f, 0f)
+            }
+            if (offset.value >= 0f && SystemClock.uptimeMillis() < glideUntil) {
+                // A newer value restarts the glide from where the wallpaper is (collectLatest)
+                offset.animateTo(target, glide) { wallpapers.setWallpaperOffsets(token, value, 0.5f) }
             } else {
-                wallpapers.setWallpaperOffsetSteps(0f, 0f)
-                wallpapers.setWallpaperOffsets(token, 0.5f, 0.5f)
+                offset.snapTo(target)
+                wallpapers.setWallpaperOffsets(token, target, 0.5f)
             }
         }
     }
@@ -377,6 +451,172 @@ fun HomeScreen(
         }
     }
 
+    // The drag (LOGIKA §11): what is under the finger, the rest before a rest decides, the edges turning pages
+    val edgePx = with(density) { EDGE.toPx() }
+    val sheetTopPx = with(density) { (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 4.dp + 48.dp).toPx() }
+    val windowInfo = LocalWindowInfo.current
+    fun gridFor(page: Int): Grid? = grid?.let { if (page >= it.pages.size) it.copy(pages = it.pages + Page()) else it }
+    fun targetAt(finger: Offset): DropTarget {
+        val dragged = drag.drag ?: return DropTarget.None
+        if (dragged.source == DragSource.DRAWER && drawer.isOpen) {
+            // Past the sheet's top edge the sheet slides away and the drag goes on over the home screen (SPEC §6.6)
+            if (finger.y < sheetTopPx && drawer.progress >= 1f) drawer.close()
+            return DropTarget.None
+        }
+        drag.buttons.entries.firstOrNull { it.value.contains(finger) }?.let { return DropTarget.Button(it.key) }
+        val dockItems = layout?.dock.orEmpty()
+        if (!editing && geometry.dock.inflate(DOCK_SLACK_PX).contains(finger)) {
+            val others = dockItems.count { it.id != dragged.item?.id }
+            if (dragged.source != DragSource.DOCK && others >= DOCK_MAX) return DropTarget.Dock(null)
+            val slot = geometry.dock.width / (others + 1)
+            return DropTarget.Dock(((finger.x - geometry.dock.left) / slot).toInt().coerceIn(0, others))
+        }
+        val area = geometry.grid
+        val current = grid ?: return DropTarget.None
+        if (finger.y < area.top || finger.y > area.bottom) return DropTarget.None
+        // Beside the shrunk page, over a neighbor's edge, or at the screen's edge: the page turns
+        if ((finger.x < area.left || finger.x < edgePx) && pager.currentPage > 0) return DropTarget.Edge(-1)
+        if ((finger.x > area.right || finger.x > windowInfo.containerSize.width - edgePx) && pager.currentPage <= current.pages.size - 1) return DropTarget.Edge(1)
+        if (finger.x < area.left || finger.x > area.right) return DropTarget.None
+        val x = ((finger.x - area.left) / (area.width / current.columns)).toInt().coerceIn(0, current.columns - 1)
+        val y = ((finger.y - area.top) / (area.height / current.rows)).toInt().coerceIn(0, current.rows - 1)
+        val previous = drag.target as? DropTarget.Cell
+        if (previous != null && previous.page == pager.currentPage && previous.x == x && previous.y == y) return previous
+        // A free cell is the landing at once (nothing has to move); a taken one waits for the rest (LOGIKA §11.5)
+        val page = pager.currentPage
+        val free = gridFor(page)?.let { LayoutOps.fits(LayoutOps.occupancy(it, page, dragged.item?.id), x, y, 1, 1) } == true
+        return DropTarget.Cell(page, x, y, if (free) Landing.Place(sh.hnet.launcher.layout.Cell(page, x, y)) else null)
+    }
+    // A rest of 150 ms on a cell decides where the item lands; passing over cells moves nothing (LOGIKA §11.5)
+    val restingOn = (drag.target as? DropTarget.Cell)?.takeIf { it.landing == null }
+    LaunchedEffect(restingOn) {
+        val cell = restingOn ?: return@LaunchedEffect
+        delay(REST_MS)
+        val pageGrid = gridFor(cell.page) ?: return@LaunchedEffect
+        if (drag.target == cell) drag.target = cell.copy(landing = GridSolver.land(pageGrid, cell.page, 1, 1, cell.x, cell.y, drag.drag?.item?.id))
+    }
+    // At a side edge for 500 ms the page turns, again every 500 ms; past the last page a new empty one (LOGIKA §11.6)
+    val edge = (drag.target as? DropTarget.Edge)?.side
+    LaunchedEffect(edge) {
+        val side = edge ?: return@LaunchedEffect
+        val pages = grid?.pages?.size ?: return@LaunchedEffect
+        while (true) {
+            delay(EDGE_MS)
+            val next = pager.currentPage + side
+            if (next < 0 || next > pages) break
+            if (next == pages && !editing) {
+                extraPage = true
+                snapshotFlow { pager.pageCount }.first { it > next }
+            }
+            // Its own coroutine: leaving the edge mid-turn must not leave the pages between two
+            scope.launch { pager.animateScrollToPage(next) }.join()
+        }
+    }
+    /** Scrolls to [page] once the screen shows the layout the model has now (the drop's), not the one before it. */
+    fun showPageOnceApplied(page: Int) {
+        val applied = app.home.layout.value
+        scope.launch {
+            snapshotFlow { layout }.first { it === applied }
+            pager.scrollToPage(page)
+        }
+    }
+
+    // Where an icon stands in a cell (centered with its gap and label) and in a dock slot, in the window
+    fun cellIcon(x: Int, y: Int, scale: Float): Offset {
+        // The page as it will stand after the drop (back at full size, or edit mode's), shrunk toward its bottom
+        val box = geometry.page
+        val padding = with(density) { 12.dp.toPx() } * scale
+        val pageWidth = box.width * scale
+        val left = box.center.x - pageWidth / 2 + padding
+        val top = box.bottom - box.height * scale
+        val area = Rect(left, top, left + pageWidth - 2 * padding, box.bottom)
+        val columns = grid?.columns ?: 1
+        val rows = grid?.rows ?: 1
+        val width = area.width / columns
+        val height = area.height / rows
+        val icon = geometry.iconPx * scale
+        val content = (geometry.iconPx + geometry.gapPx + geometry.labelPx) * scale
+        return Offset(area.left + width * x + (width - icon) / 2, area.top + height * y + (height - content) / 2)
+    }
+    fun dockIcon(index: Int, count: Int): Offset {
+        val area = geometry.dock
+        val slot = area.width / count.coerceAtLeast(1)
+        return Offset(area.left + slot * index + (slot - geometry.iconPx) / 2, area.top)
+    }
+    val end: (Boolean) -> Settle? = end@{ dropped ->
+        val dragged = drag.drag ?: return@end null
+        val from = drag.finger - dragged.grab * drag.liftScale
+        val pageScale = if (editing) EDIT_SCALE else 1f
+        fun settle(to: Offset?, toScale: Float, hidden: Long?) = Settle(dragged.entry, from, drag.liftScale, to, toScale, hidden)
+        // Back to where it was, when that is in view; otherwise it fades where it is
+        fun back(): Settle {
+            val visible = dragged.origin != null && when (dragged.source) {
+                DragSource.PAGE -> dragged.originPage == pager.currentPage
+                DragSource.DOCK -> !editing
+                DragSource.DRAWER -> false
+            }
+            return if (visible) settle(dragged.origin, if (dragged.source == DragSource.PAGE) pageScale else 1f, dragged.item?.id) else settle(null, drag.liftScale, dragged.item?.id)
+        }
+        if (!dropped) return@end back()
+        when (val target = drag.target) {
+            is DropTarget.Button -> when (target.button) {
+                TargetButton.REMOVE -> {
+                    dragged.item?.let { removedFromHome(it.id, dragged.entry.label) }
+                    settle(null, drag.liftScale, null)
+                }
+                TargetButton.INFO -> {
+                    appActions.appInfo(dragged.entry, Rect.Zero)
+                    back()
+                }
+                TargetButton.UNINSTALL -> {
+                    appActions.uninstall(dragged.entry)
+                    back()
+                }
+            }
+            is DropTarget.Cell -> {
+                // Dropped before the rest decided: decided now
+                val landing = target.landing ?: gridFor(target.page)?.let { GridSolver.land(it, target.page, 1, 1, target.x, target.y, dragged.item?.id) }
+                val result = (landing as? Landing.Place)?.let { app.home.dropOnPage(dragged.item, dragged.entry.key, target.page, it) }
+                if (landing is Landing.Place && result != null) {
+                    // A drop on the page past the last one makes it real: it stays until the screen shows that layout
+                    if (target.page >= (grid?.pages?.size ?: 0)) extraUntil = app.home.layout.value
+                    // The page the item landed on stays in view though empty pages before it went
+                    showPageOnceApplied(result.first)
+                    settle(cellIcon(landing.cell.x, landing.cell.y, pageScale), pageScale, result.second)
+                } else {
+                    back()
+                }
+            }
+            is DropTarget.Dock -> {
+                val index = target.index
+                val result = index?.let { app.home.dropInDock(dragged.item, dragged.entry.key, it, pager.currentPage) }
+                if (index != null && result != null) {
+                    showPageOnceApplied(result.first)
+                    val count = (app.home.layout.value?.dock?.size ?: 1)
+                    settle(dockIcon(index, count), 1f, result.second)
+                } else {
+                    back()
+                }
+            }
+            // Nowhere, or no room: back to where it was
+            else -> back()
+        }
+    }
+    val moveNow by rememberUpdatedState<(Offset) -> Unit> { drag.target = targetAt(it) }
+    val endNow by rememberUpdatedState(end)
+    val dragController = remember { DragController(drag, onMove = { moveNow(it) }, onEnd = { endNow(it) }) }
+    // A drag that ends anywhere leaves no page past the last one behind
+    // The page past the last one goes once the drag is over and the layout has what was dropped there (a drop on it
+    // made it a real page): never before, or for a frame the pager would have one page less and fall back to page 1
+    LaunchedEffect(drag.active, layout, extraUntil) {
+        val until = extraUntil
+        // (or the model moved on past it meanwhile: a later change, never a page left behind)
+        if (!drag.active && (until == null || layout === until || app.home.layout.value !== until)) {
+            extraPage = false
+            extraUntil = null
+        }
+    }
+
     val dragState = rememberDraggableState { drawer.dragBy(it) }
     // On the home screen a pull down (with the sheet closed) is counted toward search instead of moving the sheet
     var pulled by remember { mutableFloatStateOf(0f) }
@@ -395,6 +635,9 @@ fun HomeScreen(
         val fixed = insets + 8.dp + 16.dp + 6.dp + 24.dp + 24.dp + 56.dp + 12.dp
         val byHeight = (maxHeight - fixed - (6.dp + labelHeight) * rows) / (rows + 1)
         val iconSize = minOf(56.dp, (maxWidth - 24.dp) / columns - 12.dp, byHeight).coerceAtLeast(MIN_ICON)
+        geometry.iconPx = with(density) { iconSize.toPx() }
+        geometry.labelPx = with(density) { labelHeight.toPx() }
+        geometry.gapPx = with(density) { 6.dp.toPx() }
         drawer.travelPx = travelPx
 
         // The home screen: blurs, shrinks and fades as the drawer opens (only fades without blur)
@@ -405,6 +648,8 @@ fun HomeScreen(
                 .draggable(
                     homeDragState,
                     Orientation.Vertical,
+                    // In edit mode the pages are being arranged: no drawer, no search
+                    enabled = !editing,
                     onDragStarted = {
                         pulled = 0f
                         drawer.startDrag()
@@ -431,7 +676,7 @@ fun HomeScreen(
         ) {
             // SPEC §4.1, from the top: the status bar, 8 dp, the grid; from the bottom: the navigation bar, 12 dp, the
             // field, 24 dp, the dock, 24 dp, the page indicator, 16 dp
-            CompositionLocalProvider(LocalWallpaperText provides WallpaperText(darkText), LocalAppActions provides appActions, LocalOpenMenus provides menus) {
+            CompositionLocalProvider(LocalWallpaperText provides WallpaperText(darkText), LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     Spacer(Modifier.height(8.dp))
                     if (grid != null) {
@@ -439,11 +684,22 @@ fun HomeScreen(
                             grid = grid,
                             pager = pager,
                             iconSize = iconSize,
+                            editing = editing,
+                            pageScale = pageScale,
+                            shrink = shrink,
+                            blur = blur,
+                            geometry = geometry,
                             apps = { appList.find(it) },
                             onOpen = { entry, bounds -> openApp(entry, bounds, false) },
                             onWallpaper = openWallpaper,
+                            onEdit = { editing = true },
                             onSettings = onOpenSettings,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                // Pinching the pages in starts edit mode, out ends it (SPEC §7.1)
+                                .pinch(onIn = { if (!drawer.isOpen && !drag.active) editing = true }, onOut = { if (!drag.active) editing = false })
+                                // A tap beside the page in edit mode ends it
+                                .pointerInput(editing) { if (editing) detectTapGestures(onTap = { editing = false }) },
                         )
                     } else {
                         Spacer(Modifier.weight(1f))
@@ -451,15 +707,21 @@ fun HomeScreen(
                     Spacer(Modifier.height(16.dp))
                     PageIndicator(pager.pageCount, pager.currentPage, Modifier.align(Alignment.CenterHorizontally))
                     Spacer(Modifier.height(24.dp))
-                    Dock(layout?.dock.orEmpty(), iconSize, apps = { appList.find(it) }, onOpen = { entry, bounds -> openApp(entry, bounds, false) })
-                    Spacer(Modifier.height(24.dp))
-                    SearchField(onClick = { drawer.openSearch() }, modifier = Modifier.padding(horizontal = 16.dp))
+                    if (editing) {
+                        // Edit mode's row (SPEC §7.1); Widgets joins it with stage 3
+                        EditButtons(onWallpaper = openWallpaper, onSettings = onOpenSettings, height = iconSize + 24.dp + 56.dp)
+                    } else {
+                        Dock(layout?.dock.orEmpty(), iconSize, geometry, apps = { appList.find(it) }, onOpen = { entry, bounds -> openApp(entry, bounds, false) })
+                        Spacer(Modifier.height(24.dp))
+                        SearchField(onClick = { drawer.openSearch() }, modifier = Modifier.padding(horizontal = 16.dp))
+                    }
                     Spacer(Modifier.height(12.dp))
                 }
             }
         }
 
-        if (drawer.isOpen) {
+        // The sheet stays while an app dragged from it is still held: the gesture lives in its cell
+        if (drawer.isOpen || drag.drag?.source == DragSource.DRAWER) {
             val recent = remember(recentKeys, appList, recentEnabled) {
                 if (recentEnabled) recentKeys.mapNotNull { appList.find(it) }.filter { it.key.profile != Profile.PRIVATE } else emptyList()
             }
@@ -480,7 +742,7 @@ fun HomeScreen(
                     // The sheet takes every touch on it: nothing reaches the home screen under it
                     .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) }),
             ) {
-                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp) {
+                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp) {
                     AppDrawer(
                         drawer = drawer,
                         columns = columns,
@@ -504,6 +766,11 @@ fun HomeScreen(
             }
         }
 
+        if (drag.active && !drawer.isOpen) {
+            DropTargetBar(drag, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 4.dp))
+        }
+        DraggedIcon(drag, iconSize)
+
         // Measured, so the drawer's main action (Pause, Resume) rises above a showing snackbar (as the family's)
         SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().onSizeChanged { snackbarHeight = with(density) { it.height.toDp() } }) { data ->
             Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
@@ -511,6 +778,84 @@ fun HomeScreen(
     }
     errorShown?.let { ErrorDetailsDialog(it, onDismiss = { errorShown = null }) }
 }
+
+/** Edit mode's buttons (SPEC §7.1): full pills of equal width, 56 dp, 8 dp apart, where the dock and the field stand. */
+@Composable
+private fun EditButtons(onWallpaper: () -> Unit, onSettings: () -> Unit, height: Dp) {
+    Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomCenter) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((label, icon, action) in listOf(Triple(R.string.menu_wallpaper, R.drawable.ic_wallpaper, onWallpaper), Triple(R.string.title_settings, R.drawable.ic_settings, onSettings))) {
+                FilledTonalButton(onClick = action, modifier = Modifier.weight(1f).height(56.dp)) {
+                    Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Two fingers moving together ([onIn]) or apart ([onOut]) on the pages (SPEC §7.1), watched before the pager and
+ * the icons see the touch; only a pinch is taken from them.
+ */
+@Composable
+private fun Modifier.pinch(onIn: () -> Unit, onOut: () -> Unit): Modifier {
+    val inNow by rememberUpdatedState(onIn)
+    val outNow by rememberUpdatedState(onOut)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            var start = 0f
+            var done = false
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val pressed = event.changes.filter { it.pressed }
+                if (pressed.size >= 2 && !done) {
+                    val distance = (pressed[0].position - pressed[1].position).getDistance()
+                    when {
+                        start == 0f -> start = distance
+                        distance < start * PINCH -> {
+                            inNow()
+                            done = true
+                        }
+                        distance > start / PINCH -> {
+                            outNow()
+                            done = true
+                        }
+                    }
+                }
+                if (done) event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+        }
+    }
+}
+
+/** The wallpaper moves as if there were at least this many pages (Launcher3's minimum parallax span). */
+private const val PARALLAX_MIN_PAGES = 4
+
+/** How long after the number of pages changed the wallpaper glides rather than follows. */
+private const val WALLPAPER_GLIDE_MS = 600L
+
+/** The pages' scale in edit mode (SPEC §7.1) and while something is dragged (Launcher3's spring-loaded state). */
+private const val EDIT_SCALE = 0.8f
+private const val SPRING_SCALE = 0.85f
+
+/** How far two fingers come together (or apart, inverted) for a pinch. */
+private const val PINCH = 0.75f
+
+/** The side strip where a dragged item turns the page, and how long it rests there (LOGIKA §11.6). */
+private val EDGE = 24.dp
+private const val EDGE_MS = 500L
+
+/** How long the finger rests on a cell before the others move out of the way (LOGIKA §11.5). */
+private const val REST_MS = 150L
+
+/** The dock's capacity until it becomes a setting (SPEC §5.1, 2c). */
+private const val DOCK_MAX = 5
+
+/** The dock takes a drop a little above and below its icons too. */
+private const val DOCK_SLACK_PX = 24f
 
 /** The design system's translucency for the launcher's sheets (`opacity-drawer`, owner, 8 Dec 2026). */
 private const val DRAWER_OPACITY = 0.8f

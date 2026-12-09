@@ -93,6 +93,27 @@ class HomeModel(
         return cell.page + 1
     }
 
+    /**
+     * A dragged [item] (null: [app] from the drawer, a new item) dropped on [page] at [landing] (SPEC §7.2); the
+     * index of that page afterwards (empty pages before it may have gone).
+     */
+    fun dropOnPage(item: Item?, app: AppKey, page: Int, landing: Landing.Place): Pair<Int, Long>? {
+        val current = _layout.value?.takeIf { it.grids[Layout.COMPACT] != null } ?: return null
+        val (layout, dropped) = item?.let { current to it } ?: LayoutOps.newId(current).let { (counted, id) -> counted to AppItem(id, app) }
+        val result = LayoutOps.dropOnPage(layout, dropped, item?.id, page, landing)
+        set(result.layout)
+        return result.pageAfter(page) to dropped.id
+    }
+
+    /** A dragged [item] (null: [app] from the drawer) put in the dock before [index] (SPEC §5.2); where [shownPage] is afterwards, and the item's id. */
+    fun dropInDock(item: Item?, app: AppKey, index: Int, shownPage: Int): Pair<Int, Long>? {
+        val current = _layout.value ?: return null
+        val (layout, dropped) = item?.let { current to it } ?: LayoutOps.newId(current).let { (counted, id) -> counted to AppItem(id, app) }
+        val result = LayoutOps.dropInDock(layout, dropped, item?.id, index)
+        set(result.layout)
+        return result.pageAfter(shownPage) to dropped.id
+    }
+
     /** [id] off the home screen (SPEC §7.2 Remove); what Undo needs to put it back. */
     fun remove(id: Long): Removed? {
         val current = _layout.value ?: return null

@@ -24,6 +24,11 @@
     <string name="msg_added_to_home">Added to page %1$d of the home screen</string>
     <string name="button_undo">Undo</string>
     <string name="content_description_page">Page %1$d of %2$d</string>
+    <string name="label_target_remove">Remove</string>
+    <string name="label_target_info">App info</string>
+    <string name="label_target_uninstall">Uninstall</string>
+    <string name="label_no_room">No room</string>
+    <string name="menu_edit_home">Edit home screen</string>
     <string name="error_wallpaper_not_opened">Couldn’t open the wallpaper picker.</string>
     <string name="error_layout_unreadable">The home screen’s layout couldn’t be read. The file was kept aside, and the starting layout is shown.</string>
 

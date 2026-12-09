@@ -2,7 +2,11 @@ package sh.hnet.launcher.ui.drawer
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import sh.hnet.launcher.ui.home.Drag
+import sh.hnet.launcher.ui.home.DragSource
+import sh.hnet.launcher.ui.home.LocalDragController
+import sh.hnet.launcher.ui.home.iconGestures
+import sh.hnet.launcher.ui.home.rememberPressScale
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -501,6 +505,8 @@ internal fun AppCell(
     val scale by animateFloatAsState(if (highlighted) 1.15f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "letter")
     val shape = RoundedCornerShape(20.dp)
     val actions = LocalAppActions.current
+    val dragging = LocalDragController.current
+    val held = rememberPressScale()
     var menu by rememberMenuState()
     var shortcuts by remember { mutableStateOf(emptyList<ShortcutEntry>()) }
     // The shortcuts are asked for when the menu opens; it shows at once, they join it when they come. Kept while it
@@ -514,7 +520,23 @@ internal fun AppCell(
             .clip(shape)
             // The held cell, and the result Enter opens (SPEC §9.3, §10.2)
             .then(if (selected || menu) Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, shape) else Modifier)
-            .combinedClickable(onClick = { onOpen(entry, iconBounds) }, onLongClick = { menu = true }),
+            // A long press and a move drags the app to the home screen (SPEC §6.6)
+            .iconGestures(
+                key = entry.key,
+                onTap = { onOpen(entry, iconBounds) },
+                onLongPress = { menu = true },
+                onDragStart = { press, finger ->
+                    menu = false
+                    // The bounds hold the growth while held: the dragged icon starts at that size
+                    val grown = held.value.coerceAtLeast(0.01f)
+                    held.snap()
+                    dragging.start(Drag(null, entry, DragSource.DRAWER, (press - iconBounds.topLeft) / grown, startScale = grown), finger)
+                },
+                onDrag = dragging::move,
+                onDragEnd = dragging::drop,
+                onDragCancel = dragging::cancel,
+                onPress = { held.pressed = it },
+            ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -522,7 +544,11 @@ internal fun AppCell(
             entry,
             iconSize,
             Modifier
-                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .graphicsLayer {
+                    // The fast scroller's letter and the growth while held
+                    scaleX = scale * held.value
+                    scaleY = scale * held.value
+                }
                 .onGloballyPositioned { iconBounds = it.boundsInWindow() },
         )
         Spacer(Modifier.height(6.dp))

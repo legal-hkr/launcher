@@ -24,6 +24,11 @@
     <string name="msg_added_to_home">Dodano na stronę %1$d ekranu głównego</string>
     <string name="button_undo">Cofnij</string>
     <string name="content_description_page">Strona %1$d z %2$d</string>
+    <string name="label_target_remove">Usuń</string>
+    <string name="label_target_info">Informacje</string>
+    <string name="label_target_uninstall">Odinstaluj</string>
+    <string name="label_no_room">Brak miejsca</string>
+    <string name="menu_edit_home">Edytuj ekran główny</string>
     <string name="error_wallpaper_not_opened">Nie udało się otworzyć wyboru tapety.</string>
     <string name="error_layout_unreadable">Nie udało się odczytać układu ekranu głównego. Plik został odłożony, a na ekranie jest układ początkowy.</string>
 

@@ -12,6 +12,9 @@ sealed interface Where {
     data class InDock(val index: Int) : Where
 }
 
+/** A layout after a drop, and where a page index of before the drop is now (empty pages went). */
+class Dropped(val layout: Layout, val pageAfter: (Int) -> Int)
+
 /** An item taken off the home screen, and where it was. */
 data class Removed(val item: Item, val where: Where)
 
@@ -167,6 +170,37 @@ object LayoutOps {
         }
         val folders = layout.drawerFolders.mapValues { (_, list) -> list.mapNotNull { it.cleaned() as? FolderItem } }
         return layout.copy(grids = grids, dock = layout.dock.mapNotNull { it.cleaned() }, drawerFolders = folders)
+    }
+
+    /**
+     * A dragged [item] dropped on [page] at [landing] (LOGIKA §11–12): taken from where it was ([from], its id, when it
+     * was on the home screen), the items in its way moved, a page past the last one added for it, and afterwards the
+     * pages left empty gone (except the first).
+     */
+    fun dropOnPage(layout: Layout, item: Item, from: Long?, page: Int, landing: Landing.Place, spanX: Int = 1, spanY: Int = 1, size: String = Layout.COMPACT): Dropped {
+        val base = from?.let { remove(layout, it, size).first } ?: layout
+        val grid = grid(base, size) ?: return Dropped(layout) { it }
+        val pages = grid.pages.toMutableList()
+        while (pages.size <= page) pages += Page()
+        val moved = pages[page].items.map { placed -> landing.moves[placed.item.id]?.let { placed.copy(x = it.x, y = it.y) } ?: placed }
+        pages[page] = Page(moved + Placed(item, landing.cell.x, landing.cell.y, spanX, spanY))
+        val (kept, pageAfter) = dropEmptyPagesMapped(grid.copy(pages = pages))
+        return Dropped(withGrid(base, size, kept), pageAfter)
+    }
+
+    /** A dragged [item] put in the dock before [index] (counted without the item itself when it comes from the dock), taken from where it was. */
+    fun dropInDock(layout: Layout, item: Item, from: Long?, index: Int, size: String = Layout.COMPACT): Dropped {
+        val base = from?.let { remove(layout, it, size).first } ?: layout
+        val dock = base.dock.toMutableList().apply { add(index.coerceIn(0, this.size), item) }
+        val grid = grid(base, size) ?: return Dropped(base.copy(dock = dock)) { it }
+        val (kept, pageAfter) = dropEmptyPagesMapped(grid)
+        return Dropped(withGrid(base, size, kept).copy(dock = dock), pageAfter)
+    }
+
+    /** [dropEmptyPages], and where each page index went (a removed page maps to the kept one before it). */
+    private fun dropEmptyPagesMapped(grid: Grid): Pair<Grid, (Int) -> Int> {
+        val kept = grid.pages.indices.filter { it == 0 || grid.pages[it].items.isNotEmpty() }
+        return grid.copy(pages = kept.map { grid.pages[it] }) to { old -> (kept.count { it <= old } - 1).coerceAtLeast(0) }
     }
 
     /** Pages left empty go, except the first (SPEC §4.1). */

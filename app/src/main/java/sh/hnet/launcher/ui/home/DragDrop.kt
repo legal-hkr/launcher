@@ -1,0 +1,385 @@
+package sh.hnet.launcher.ui.home
+
+import android.view.HapticFeedbackConstants
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.platform.LocalViewConfiguration
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import sh.hnet.launcher.R
+import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.layout.Item
+import sh.hnet.launcher.layout.Landing
+import sh.hnet.launcher.ui.components.AppIcon
+
+/** Where a drag began (LOGIKA §11): the source decides the drop targets (no Remove from the drawer). */
+enum class DragSource { PAGE, DOCK, DRAWER }
+
+/**
+ * What is being dragged: [item] (null for an app from the drawer, which gets a new item when it lands), its app, its
+ * source, and where the finger holds the icon ([grab], in the icon's own size). [startScale] is the icon's scale where
+ * it was taken (edit mode draws pages at 80 %); [origin], its top left in the window, for going back there.
+ */
+class Drag(
+    val item: Item?,
+    val entry: AppEntry,
+    val source: DragSource,
+    val grab: Offset,
+    val startScale: Float = 1f,
+    val origin: Offset? = null,
+    val originPage: Int? = null,
+)
+
+/**
+ * The dragged icon after the finger lifted (SPEC §7.2, §17): from [from] at [fromScale] to its place [to] at [toScale],
+ * or fading out where it is when [to] is null (dropped on a target, or its place out of view). [hidden] is the item
+ * shown at its place only once the icon has arrived.
+ */
+class Settle(val entry: AppEntry, val from: Offset, val fromScale: Float, val to: Offset?, val toScale: Float, val hidden: Long?)
+
+/** The drop targets at the top of the screen (SPEC §7.2). */
+enum class TargetButton(@param:DrawableRes val icon: Int, val label: Int) {
+    REMOVE(R.drawable.ic_close, R.string.label_target_remove),
+    INFO(R.drawable.ic_info, R.string.label_target_info),
+    UNINSTALL(R.drawable.ic_delete, R.string.label_target_uninstall),
+}
+
+/** What is under the finger (LOGIKA §11, state 4). */
+sealed interface DropTarget {
+    data object None : DropTarget
+    data class Button(val button: TargetButton) : DropTarget
+
+    /** A cell of a page; [landing] once the finger has rested on it (state 5), null before. */
+    data class Cell(val page: Int, val x: Int, val y: Int, val landing: Landing?) : DropTarget
+
+    /** A gap in the dock before [index]; null index when the dock is full (no room). */
+    data class Dock(val index: Int?) : DropTarget
+
+    /** The strip by a page's side edge (state 6): -1 left, +1 right. */
+    data class Edge(val side: Int) : DropTarget
+}
+
+/** The drag in progress, the finger in window coordinates, and what is under it. */
+@Stable
+class DragState {
+    var drag by mutableStateOf<Drag?>(null)
+    var finger by mutableStateOf(Offset.Zero)
+    var target by mutableStateOf<DropTarget>(DropTarget.None)
+
+    /** The item of the last drop: it stands at its new place at once, it doesn't travel there from its old one. */
+    var dropped by mutableStateOf<Long?>(null)
+
+    /** The dragged icon on its way to its place after the drop. */
+    var settle by mutableStateOf<Settle?>(null)
+
+    /** The lifted icon's scale as last drawn, where the settling starts. */
+    var liftScale = 1f
+
+    val active: Boolean get() = drag != null
+
+    /** Where the drop targets stand on screen, set by their layout. */
+    val buttons = mutableMapOf<TargetButton, Rect>()
+}
+
+/**
+ * An icon's touch (LOGIKA §11, states 1–4): a tap ([onTap]); a long press ([onLongPress], its menu); a long press
+ * and a move beyond the touch slop begins a drag ([onDragStart] with where the finger went down and where it is, both
+ * in the window), then every
+ * move ([onDrag], the finger in the window) until the finger lifts ([onDragEnd]) or the gesture is taken away
+ * ([onDragCancel]). After the long press the gesture is the icon's: no page turns and no sheet moves under it.
+ */
+@Composable
+fun Modifier.iconGestures(
+    key: Any,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+    onDragStart: (press: Offset, finger: Offset) -> Unit,
+    onDrag: (finger: Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    /** Held (true) and let go (false), for the icon's growth while held ([rememberPressScale]). */
+    onPress: (Boolean) -> Unit = {},
+): Modifier {
+    val view = LocalView.current
+    val press by rememberUpdatedState(onPress)
+    val tap by rememberUpdatedState(onTap)
+    val longPress by rememberUpdatedState(onLongPress)
+    val start by rememberUpdatedState(onDragStart)
+    val move by rememberUpdatedState(onDrag)
+    val end by rememberUpdatedState(onDragEnd)
+    val cancel by rememberUpdatedState(onDragCancel)
+    val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    fun window(local: Offset): Offset = coordinates[0]?.takeIf { it.isAttached }?.localToWindow(local) ?: local
+    return this
+        .onGloballyPositioned { coordinates[0] = it }
+        .pointerInput(key) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                // The touch is the icon's: the page under it starts no tap or long press of its own
+                down.consume()
+                press(true)
+                val held = try {
+                    awaitLongPressOrCancellation(down.id)
+                } finally {
+                    // A tap, a swipe that went to the pages, or the node gone: let go
+                    if (currentEvent.changes.none { it.id == down.id && it.pressed }) press(false)
+                }
+                if (held == null) {
+                    press(false)
+                    // Lifted before the long press, without moving away: a tap
+                    val up = currentEvent.changes.firstOrNull { it.id == down.id }
+                    if (up != null && up.changedToUpIgnoreConsumed() && !up.isConsumed) {
+                        up.consume()
+                        tap()
+                    }
+                    return@awaitEachGesture
+                }
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                longPress()
+                var dragging = false
+                var finished = false
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == held.id } ?: break
+                        if (change.changedToUpIgnoreConsumed()) {
+                            change.consume()
+                            finished = true
+                            press(false)
+                            if (dragging) end()
+                            break
+                        }
+                        if (!dragging && (change.position - held.position).getDistance() > viewConfiguration.touchSlop) {
+                            dragging = true
+                            // The icon is lifted at the size it grew to (the dragged one takes over)
+                            start(window(held.position), window(change.position))
+                        }
+                        if (dragging) move(window(change.position))
+                        change.consume()
+                    }
+                } finally {
+                    press(false)
+                    if (dragging && !finished) cancel()
+                }
+            }
+        }
+}
+
+/**
+ * The drop target bar (SPEC §7.2) at the top while something is dragged: Remove (not for an app from the drawer),
+ * App info, Uninstall (only when it can be). The pill under the finger turns into a rounded square in
+ * `primaryContainer` (`errorContainer` for Uninstall).
+ */
+@Composable
+fun DropTargetBar(state: DragState, modifier: Modifier = Modifier) {
+    val drag = state.drag ?: return
+    val buttons = buildList {
+        if (drag.source != DragSource.DRAWER) add(TargetButton.REMOVE)
+        add(TargetButton.INFO)
+        if (drag.entry.canUninstall) add(TargetButton.UNINSTALL)
+    }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (button in buttons) {
+            val over = (state.target as? DropTarget.Button)?.button == button
+            val error = button == TargetButton.UNINSTALL
+            val corner by animateDpAsState(if (over) 16.dp else 24.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "target")
+            val container by animateColorAsState(
+                when {
+                    !over -> MaterialTheme.colorScheme.surfaceContainerHigh
+                    error -> MaterialTheme.colorScheme.errorContainer
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                },
+                MaterialTheme.motionScheme.fastEffectsSpec(),
+                label = "target",
+            )
+            val content = when {
+                over && error -> MaterialTheme.colorScheme.onErrorContainer
+                over -> MaterialTheme.colorScheme.onPrimaryContainer
+                error -> MaterialTheme.colorScheme.error
+                else -> MaterialTheme.colorScheme.onSurface
+            }
+            Surface(
+                shape = RoundedCornerShape(corner),
+                color = container,
+                contentColor = content,
+                shadowElevation = 1.dp,
+                modifier = Modifier.height(48.dp).onGloballyPositioned { state.buttons[button] = it.boundsInWindow() },
+            ) {
+                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(button.icon), contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(button.label), style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The dragged icon, drawn over everything in window coordinates (SPEC §7.2, §17). Lifted, it grows from its size
+ * where it was taken to 110 % with a static shadow and follows the finger; over a drop target it shrinks to 50 dp.
+ * Dropped, it travels to its place and to the size there, and only then does the item show in it.
+ */
+@Composable
+fun DraggedIcon(state: DragState, iconSize: Dp) {
+    val drag = state.drag
+    val settle = state.settle
+    when {
+        drag != null -> key(drag) { LiftedIcon(state, drag, iconSize) }
+        settle != null -> key(settle) { SettlingIcon(state, settle, iconSize) }
+    }
+}
+
+@Composable
+private fun LiftedIcon(state: DragState, drag: Drag, iconSize: Dp) {
+    val iconPx = with(LocalDensity.current) { iconSize.toPx() }
+    val overButton = state.target is DropTarget.Button
+    val scale = remember { Animatable(drag.startScale) }
+    val target = if (overButton) with(LocalDensity.current) { 50.dp.toPx() } / iconPx else LIFTED
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    LaunchedEffect(target) { scale.animateTo(target, spec) }
+    Box(
+        Modifier.graphicsLayer {
+            val s = scale.value
+            state.liftScale = s
+            // The finger holds the icon where it was taken, scaled with it; read here, not in composition
+            val topLeft = state.finger - drag.grab * s
+            translationX = topLeft.x
+            translationY = topLeft.y
+            scaleX = s
+            scaleY = s
+            transformOrigin = TransformOrigin(0f, 0f)
+            shadowElevation = 6.dp.toPx()
+            shape = CircleShape
+        },
+    ) {
+        AppIcon(drag.entry, iconSize)
+    }
+}
+
+@Composable
+private fun SettlingIcon(state: DragState, settle: Settle, iconSize: Dp) {
+    val progress = remember { Animatable(0f) }
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    LaunchedEffect(Unit) {
+        progress.animateTo(1f, spec)
+        // Arrived: the item shows at its place
+        if (state.settle === settle) state.settle = null
+    }
+    Box(
+        Modifier.graphicsLayer {
+            val t = progress.value
+            val to = settle.to ?: settle.from
+            val s = settle.fromScale + (settle.toScale - settle.fromScale) * t
+            translationX = settle.from.x + (to.x - settle.from.x) * t
+            translationY = settle.from.y + (to.y - settle.from.y) * t
+            scaleX = s
+            scaleY = s
+            transformOrigin = TransformOrigin(0f, 0f)
+            alpha = if (settle.to == null) (1f - t).coerceIn(0f, 1f) else 1f
+            // The shadow sets down with the icon
+            shadowElevation = 6.dp.toPx() * (1f - t).coerceIn(0f, 1f)
+            shape = CircleShape
+        },
+    ) {
+        AppIcon(settle.entry, iconSize)
+    }
+}
+
+/** The lifted icon's scale (SPEC §7.2); a held icon grows to it, so a drag starts at the size the icon has. */
+const val LIFTED = 1.1f
+
+/** Before this, a touch may still be a tap or a swipe: a held icon starts growing only after it (Android's tap timeout). */
+private const val TAP_TIMEOUT_MS = 100L
+
+/**
+ * A held icon's scale (the owner, 9 Dec 2026): it grows while the finger holds it, reaching [LIFTED] just as the
+ * long press is recognized, and shrinks back when let go. The growth is timed by the long press itself (a tween of
+ * the long-press time, not a spring): it shows how long is left. [snap] sets it back at once (the icon is lifted
+ * and hidden; it shows again at its normal size).
+ */
+@Stable
+class PressScale internal constructor(internal val animatable: Animatable<Float, AnimationVector1D>) {
+    val value: Float get() = animatable.value
+    var pressed by mutableStateOf(false)
+    internal var snapBack = false
+
+    fun snap() {
+        snapBack = true
+        pressed = false
+    }
+}
+
+@Composable
+fun rememberPressScale(): PressScale {
+    val scale = remember { PressScale(Animatable(1f)) }
+    val longPress = LocalViewConfiguration.current.longPressTimeoutMillis
+    val release = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    LaunchedEffect(scale.pressed) {
+        when {
+            scale.pressed -> {
+                delay(TAP_TIMEOUT_MS)
+                scale.animatable.animateTo(LIFTED, tween((longPress - TAP_TIMEOUT_MS).toInt().coerceAtLeast(1), easing = LinearEasing))
+            }
+            scale.snapBack -> {
+                scale.snapBack = false
+                scale.animatable.snapTo(1f)
+            }
+            else -> scale.animatable.animateTo(1f, release)
+        }
+    }
+    return scale
+}
+
+/** A window position as an offset for `Modifier.offset { }`. */
+fun Offset.round() = IntOffset(x.roundToInt(), y.roundToInt())
