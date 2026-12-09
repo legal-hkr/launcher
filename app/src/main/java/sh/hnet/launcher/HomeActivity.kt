@@ -1,5 +1,7 @@
 package sh.hnet.launcher
 
+import sh.hnet.launcher.ui.components.LocalDrawerThemedIcons
+import sh.hnet.launcher.ui.components.LocalThemedIcons
 import android.app.ActivityManager
 import android.app.WallpaperColors
 import android.app.WallpaperManager
@@ -74,8 +76,14 @@ class HomeActivity : ComponentActivity() {
             LauncherTheme {
                 // The shape is known before the first icon is drawn: nothing changes shape at a cold start
                 val shape by app.preferences.iconShape.collectAsStateWithLifecycle(null)
-                shape?.let { current ->
-                    CompositionLocalProvider(LocalIconShape provides current) {
+                // As the shape: themed icons known before the first icon is drawn (no colored icons first)
+                val themed by app.preferences.themedIcons.collectAsStateWithLifecycle(null)
+                val themedInDrawer by app.preferences.themedIconsInDrawer.collectAsStateWithLifecycle(null)
+                val current = shape
+                val home = themed
+                val drawer = themedInDrawer
+                if (current != null && home != null && drawer != null) {
+                    CompositionLocalProvider(LocalIconShape provides current, LocalThemedIcons provides home, LocalDrawerThemedIcons provides (home && drawer)) {
                         HomeScreen(
                             blurSupported = blurSupported.value,
                             darkText = darkText.value,

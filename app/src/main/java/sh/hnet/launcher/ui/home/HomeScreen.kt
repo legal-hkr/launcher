@@ -1,5 +1,7 @@
 package sh.hnet.launcher.ui.home
 
+import sh.hnet.launcher.ui.components.LocalDrawerThemedIcons
+import sh.hnet.launcher.ui.components.LocalThemedIcons
 import sh.hnet.launcher.GridChoice
 import kotlinx.coroutines.yield
 import androidx.compose.ui.semantics.contentDescription
@@ -1344,7 +1346,7 @@ fun HomeScreen(
                     // The sheet takes every touch on it: nothing reaches the home screen under it
                     .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) }),
             ) {
-                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalDrawerTargets provides drawerTargets, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp) {
+                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalDrawerTargets provides drawerTargets, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp, LocalThemedIcons provides LocalDrawerThemedIcons.current) {
                     AppDrawer(
                         drawer = drawer,
                         columns = columns,
@@ -1404,7 +1406,9 @@ fun HomeScreen(
                     }
                 }
             } else {
-                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController) {
+                // A drawer folder's apps as the drawer's
+                val themedHere = if (open.drawer != null) LocalDrawerThemedIcons.current else LocalThemedIcons.current
+                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalThemedIcons provides themedHere) {
                     FolderPanel(
                         folder = folder,
                         open = open,
@@ -1427,7 +1431,10 @@ fun HomeScreen(
         if (drag.active && !drawer.isOpen) {
             DropTargetBar(drag, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 4.dp))
         }
-        DraggedIcon(drag, iconSize)
+        // Over the open drawer as the drawer's icons, on the home screen as the home screen's
+        CompositionLocalProvider(LocalThemedIcons provides if (drawer.progress > 0f) LocalDrawerThemedIcons.current else LocalThemedIcons.current) {
+            DraggedIcon(drag, iconSize)
+        }
 
         if (pickerOpen && grid != null) {
             // The cells at full size, in dp: the widgets' sizes in cells and what the providers are told (as the pages

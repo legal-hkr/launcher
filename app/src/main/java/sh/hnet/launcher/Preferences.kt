@@ -52,6 +52,20 @@ class Preferences(private val context: Context) {
         context.settings.edit { it[WALLPAPER_SCROLL] = enabled }
     }
 
+    /** Settings › Icons › Themed icons (SPEC §4.2): off by default. */
+    val themedIcons: Flow<Boolean> = context.settings.data.map { it[THEMED_ICONS] ?: false }.distinctUntilChanged()
+
+    suspend fun setThemedIcons(enabled: Boolean) {
+        context.settings.edit { it[THEMED_ICONS] = enabled }
+    }
+
+    /** Settings › Icons › Also in the app drawer (owner, 9 Dec 2026): with themed icons on, the drawer's too by default. */
+    val themedIconsInDrawer: Flow<Boolean> = context.settings.data.map { it[THEMED_ICONS_IN_DRAWER] ?: true }.distinctUntilChanged()
+
+    suspend fun setThemedIconsInDrawer(enabled: Boolean) {
+        context.settings.edit { it[THEMED_ICONS_IN_DRAWER] = enabled }
+    }
+
     /** Settings › Icons › Shape (SPEC §4.2): the circle by default. */
     val iconShape: Flow<IconShape> = context.settings.data.map { IconShape.of(it[ICON_SHAPE]) }.distinctUntilChanged()
 
@@ -134,6 +148,8 @@ class Preferences(private val context: Context) {
         val ICON_SHAPE = stringPreferencesKey("icon_shape")
         val LABELS = booleanPreferencesKey("labels")
         val TWO_LINE_LABELS = booleanPreferencesKey("two_line_labels")
+        val THEMED_ICONS = booleanPreferencesKey("themed_icons")
+        val THEMED_ICONS_IN_DRAWER = booleanPreferencesKey("themed_icons_in_drawer")
         val SEARCH_FIELD = booleanPreferencesKey("search_field")
         val SWIPE_DOWN = booleanPreferencesKey("swipe_down")
         val WIDGET_BOUND = booleanPreferencesKey("widget_bound")

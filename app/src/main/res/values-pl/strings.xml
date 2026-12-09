@@ -198,4 +198,7 @@
     <string name="title_grid">Siatka i rozmiar ikon</string>
     <string name="label_grid_medium">4 × 5 (średnie)</string>
     <string name="label_grid_small">5 × 6 (małe)</string>
+    <string name="title_themed_icons">Ikony tematyczne</string>
+    <string name="desc_themed_icons">W kolorach motywu</string>
+    <string name="title_themed_icons_drawer">Także w szufladzie aplikacji</string>
 </resources>

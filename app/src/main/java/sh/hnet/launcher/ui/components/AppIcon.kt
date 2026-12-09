@@ -1,5 +1,6 @@
 package sh.hnet.launcher.ui.components
 
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -45,6 +46,16 @@ import sh.hnet.launcher.icons.IconCache
 /** The icon shape chosen in Settings › Icons, for every icon, folder and halo (SPEC §4.2); provided by each activity. */
 val LocalIconShape = staticCompositionLocalOf { IconShape.CIRCLE }
 
+/**
+ * Whether app icons here are themed (SPEC §4.2, Settings › Icons): the home screen provides its setting (with what is
+ * opened from it: the widget picker, the pin sheet), the drawer its own (owner, 9 Dec 2026: themed on the home screen
+ * only, or in the drawer too); off in Settings' lists.
+ */
+val LocalThemedIcons = staticCompositionLocalOf { false }
+
+/** The drawer's choice (its sheet, search and folders), provided with [LocalThemedIcons] by the home screen. */
+val LocalDrawerThemedIcons = staticCompositionLocalOf { false }
+
 /** A shape's polygon (M3 Expressive's `MaterialShapes`). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 val IconShape.polygon: RoundedPolygon
@@ -70,12 +81,32 @@ private fun iconCache(): IconCache = (LocalContext.current.applicationContext as
 fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier) {
     val icons = iconCache()
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
-    val bitmap by produceState(icons.peek(entry, sizePx), entry.key, entry.stamp, sizePx) {
-        value = icons.load(entry, sizePx)
-    }
     val badge = remember(entry.user, sizePx) { if (entry.key.profile == Profile.MAIN) null else icons.profileBadge(entry.user, sizePx) }
+    val themed = LocalThemedIcons.current
+    // Themed: the app's monochrome layer first, when it has one (null while being read: the colored icon isn't shown
+    // first); the colored icon is read only when it's drawn
+    val monochrome = if (themed) {
+        produceState(icons.peekMonochrome(entry, sizePx), entry.key, entry.stamp, sizePx) {
+            value = icons.loadMonochrome(entry, sizePx)
+        }.value
+    } else {
+        null
+    }
+    val bitmap = if (!themed || monochrome?.isPresent == false) {
+        produceState(icons.peek(entry, sizePx), entry.key, entry.stamp, sizePx) {
+            value = icons.load(entry, sizePx)
+        }.value
+    } else {
+        null
+    }
     Box(modifier.size(size)) {
-        ShapedIcon(bitmap, size, sizePx)
+        when {
+            !themed -> ShapedIcon(bitmap, size, sizePx)
+            // Without a shadow while read: a themed icon has none
+            monochrome == null -> ShapedIcon(null, size, sizePx, shadowed = false)
+            monochrome.isPresent -> ThemedIcon(monochrome.get(), size)
+            else -> ShapedIcon(bitmap, size, sizePx)
+        }
         // The work profile's badge stands over the icon, outside its shape (the shape would cut it)
         badge?.let { Image(it, contentDescription = null, modifier = Modifier.matchParentSize()) }
     }
@@ -115,7 +146,7 @@ private val BADGE = 18.dp
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Modifier = Modifier) {
+private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Modifier = Modifier, shadowed: Boolean = true) {
     val icons = iconCache()
     val polygon = iconShapePolygon
     val shape = polygon.toShape()
@@ -123,7 +154,7 @@ private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Mo
     Box(
         modifier
             .size(size)
-            .drawBehind { drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) },
+            .drawBehind { if (shadowed) drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) },
     ) {
         if (bitmap != null) {
             Image(bitmap, contentDescription = null, modifier = Modifier.matchParentSize().clip(shape))
@@ -132,6 +163,31 @@ private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Mo
         }
     }
 }
+
+/**
+ * A themed icon (SPEC §4.2): the app's monochrome layer in `primary` on `surfaceContainerHigh`, the home screen's
+ * search field's color (owner, 9 Dec 2026: the SPEC's `onPrimaryContainer` on `primaryContainer` came out inverted
+ * under the system's monochrome style, whose containers are light in the dark theme and dark in the light one), in
+ * the launcher's shape, without a shadow.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ThemedIcon(monochrome: ImageBitmap, size: Dp) {
+    val shape = iconShapePolygon.toShape()
+    val tint = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Image(monochrome, contentDescription = null, colorFilter = ColorFilter.tint(tint), modifier = Modifier.matchParentSize())
+    }
+}
+
+/**
+ * A folder icon's background: `surfaceContainerHigh`, or with themed icons (whose own background that is)
+ * `outlineVariant` – lighter in the dark theme, darker in the light one (owner, 9 Dec 2026: the previews melted into
+ * the folder, and `surfaceContainerHighest` was too close to tell apart).
+ */
+@Composable
+fun folderColor(): Color =
+    if (LocalThemedIcons.current) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.surfaceContainerHigh
 
 /** The previews' margin and gap in a folder's icon, as fractions of its size (SPEC §8.2). */
 private const val FOLDER_MARGIN = 0.13f
@@ -165,7 +221,7 @@ fun folderSlot(count: Int, index: Int): Offset {
 }
 
 /**
- * A folder's icon (SPEC §8.2): the launcher's shape in `surfaceContainerHigh` over the icons' shadow, with up to four
+ * A folder's icon (SPEC §8.2): the launcher's shape in [folderColor] over the icons' shadow, with up to four
  * of its apps as previews in a 2 × 2 grid, in the folder's order. Opaque, so it reads on any wallpaper.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -183,7 +239,7 @@ fun FolderIcon(previews: List<AppEntry>, size: Dp, modifier: Modifier = Modifier
             .size(size)
             .drawBehind { drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) }
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .background(folderColor()),
     ) {
         // An icon about to join ([incoming] 0…1): the previews make room, moving to their places among one more; one
         // gone or added, they glide to their places among the rest

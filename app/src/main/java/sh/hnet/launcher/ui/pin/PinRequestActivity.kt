@@ -1,5 +1,6 @@
 package sh.hnet.launcher.ui.pin
 
+import sh.hnet.launcher.ui.components.LocalThemedIcons
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.pm.LauncherApps
@@ -58,7 +59,6 @@ import sh.hnet.launcher.widgets.Widgets
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import sh.hnet.launcher.IconShape
 
 /**
  * An app asks to put a shortcut or a widget on the home screen (SPEC §11.7, LOGIKA §16): a sheet over the app with
@@ -132,9 +132,15 @@ class PinRequestActivity : ComponentActivity() {
         } ?: return finish()
         setContent {
             LauncherTheme {
-                val shape by app.preferences.iconShape.collectAsStateWithLifecycle(IconShape.CIRCLE)
-                CompositionLocalProvider(LocalIconShape provides shape) {
-                    PinSheet(pin, onAdd = { done -> add(request, pin, done) }, onCancel = ::finish)
+                // Known before the sheet shows: what is added is shown as it will look on the home screen
+                val shape by app.preferences.iconShape.collectAsStateWithLifecycle(null)
+                val themed by app.preferences.themedIcons.collectAsStateWithLifecycle(null)
+                val shapeNow = shape
+                val themedNow = themed
+                if (shapeNow != null && themedNow != null) {
+                    CompositionLocalProvider(LocalIconShape provides shapeNow, LocalThemedIcons provides themedNow) {
+                        PinSheet(pin, onAdd = { done -> add(request, pin, done) }, onCancel = ::finish)
+                    }
                 }
             }
         }

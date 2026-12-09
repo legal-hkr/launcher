@@ -2,6 +2,7 @@
 
 package sh.hnet.launcher.ui.home
 
+import sh.hnet.launcher.ui.components.folderColor
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.onClick
@@ -515,7 +516,7 @@ internal fun FolderBackdrop(progress: Float, iconSize: Dp) {
                 alpha = progress
             }
             .clip(iconShapePolygon.toShape())
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+            .background(folderColor()),
     )
 }
 

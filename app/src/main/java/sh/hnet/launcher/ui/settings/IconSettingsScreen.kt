@@ -1,5 +1,8 @@
 package sh.hnet.launcher.ui.settings
 
+import sh.hnet.launcher.ui.components.SettingsSwitchRow
+import sh.hnet.launcher.ui.components.SettingsGroup
+import sh.hnet.launcher.ui.components.LocalThemedIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,8 +60,8 @@ fun shapeName(shape: IconShape): String = stringResource(
 
 /**
  * Settings › Icons (SPEC §15.4): the shape, as tiles in a connected row, each the default phone app's icon in that
- * shape with its name, the chosen one on `secondaryContainer`. Themed icons and the notification dots come with
- * stage 6 (SPEC §20).
+ * shape with its name, the chosen one on `secondaryContainer`; themed icons, on the home screen only or in the drawer
+ * too (owner, 9 Dec 2026), the tiles showing the choice. The notification dots come with stage 6b (SPEC §20).
  */
 @Composable
 fun IconSettingsScreen(onBack: () -> Unit) {
@@ -69,22 +72,41 @@ fun IconSettingsScreen(onBack: () -> Unit) {
     // The phone app as the SPEC's sample (the family's Telefon when it is the default), any app without one
     val phone by produceState<String?>(null) { value = app.apps.defaultApps().phone }
     val sample = list.of(Profile.MAIN).let { main -> main.firstOrNull { it.key.packageName == phone } ?: main.firstOrNull() }
+    val themedOrNull by app.preferences.themedIcons.collectAsStateWithLifecycle(null)
+    val themedInDrawerOrNull by app.preferences.themedIconsInDrawer.collectAsStateWithLifecycle(null)
     SettingsPage(title = stringResource(R.string.title_icons), onBack = onBack) {
+        // Shown once read: no switch moving and no tile changing in the first frames
+        val themed = themedOrNull ?: return@SettingsPage
+        val themedInDrawer = themedInDrawerOrNull ?: return@SettingsPage
         SettingsGroupHeader(stringResource(R.string.title_shape))
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             IconShape.entries.forEachIndexed { index, shape ->
-                ShapeTile(
-                    shape = shape,
-                    sample = sample,
-                    selected = shape == chosen,
-                    first = index == 0,
-                    last = index == IconShape.entries.lastIndex,
-                    onClick = { scope.launch { app.preferences.setIconShape(shape) } },
-                    modifier = Modifier.weight(1f),
-                )
+                CompositionLocalProvider(LocalThemedIcons provides themed) {
+                    ShapeTile(
+                        shape = shape,
+                        sample = sample,
+                        selected = shape == chosen,
+                        first = index == 0,
+                        last = index == IconShape.entries.lastIndex,
+                        onClick = { scope.launch { app.preferences.setIconShape(shape) } },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        SettingsGroup {
+            row { shapes ->
+                SettingsSwitchRow(shapes, R.drawable.ic_palette, stringResource(R.string.title_themed_icons), themed, onCheckedChange = { scope.launch { app.preferences.setThemedIcons(it) } }, supporting = stringResource(R.string.desc_themed_icons))
+            }
+            // The home screen always has them when on; the drawer by choice
+            if (themed) {
+                row { shapes ->
+                    SettingsSwitchRow(shapes, R.drawable.ic_apps, stringResource(R.string.title_themed_icons_drawer), themedInDrawer, onCheckedChange = { scope.launch { app.preferences.setThemedIconsInDrawer(it) } })
+                }
             }
         }
     }

@@ -199,4 +199,7 @@
     <string name="title_grid">Grid and icon size</string>
     <string name="label_grid_medium">4 × 5 (medium)</string>
     <string name="label_grid_small">5 × 6 (small)</string>
+    <string name="title_themed_icons">Themed icons</string>
+    <string name="desc_themed_icons">In the theme’s colors</string>
+    <string name="title_themed_icons_drawer">Also in the app drawer</string>
 </resources>

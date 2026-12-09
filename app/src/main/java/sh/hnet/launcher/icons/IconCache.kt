@@ -46,6 +46,11 @@ class IconCache(private val context: Context) {
         override fun sizeOf(key: Key, value: ImageBitmap) = value.width * value.height * 4
     }
     private val shadows = HashMap<Pair<RoundedPolygon, Int>, IconShadow>()
+    /** The apps' monochrome layers for themed icons (SPEC §4.2), or none when an app has none. */
+    // Alpha only (the tint takes nothing else): a quarter of the colored icons' bytes, as many icons in a quarter of the budget
+    private val monochromes = object : LruCache<Key, Optional<ImageBitmap>>(budget / 4) {
+        override fun sizeOf(key: Key, value: Optional<ImageBitmap>) = value.map { it.width * it.height }.orElse(1)
+    }
     private val badges = HashMap<Pair<UserHandle, Int>, Optional<ImageBitmap>>()
 
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
@@ -56,6 +61,33 @@ class IconCache(private val context: Context) {
 
     suspend fun load(entry: AppEntry, sizePx: Int): ImageBitmap? =
         load(Key(entry.key, entry.stamp, sizePx)) { entry.info.getIcon(densityDpi) }
+
+    /**
+     * The app's monochrome layer for its themed icon, when it is ready: null not yet asked, empty when the app has
+     * none (its colored icon stays, as in Android).
+     */
+    fun peekMonochrome(entry: AppEntry, sizePx: Int): Optional<ImageBitmap>? = monochromes.get(Key(entry.key, entry.stamp, sizePx))
+
+    /** The monochrome layer's alpha at [sizePx]: tinted where it's drawn, so the theme's colors need no new bitmap. */
+    suspend fun loadMonochrome(entry: AppEntry, sizePx: Int): Optional<ImageBitmap> {
+        val key = Key(entry.key, entry.stamp, sizePx)
+        monochromes.get(key)?.let { return it }
+        return withContext(dispatcher) {
+            val layer = (entry.info.getIcon(densityDpi) as? AdaptiveIconDrawable)?.monochrome
+            val result = if (layer == null) {
+                Optional.empty()
+            } else {
+                val bitmap = createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ALPHA_8)
+                // As the other layers: a quarter larger than the icon on every side, its middle shown
+                val extra = (sizePx * AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
+                layer.setBounds(-extra, -extra, sizePx + extra, sizePx + extra)
+                layer.draw(Canvas(bitmap))
+                Optional.of(bitmap.asImageBitmap())
+            }
+            monochromes.put(key, result)
+            result
+        }
+    }
 
     fun peek(entry: ShortcutEntry, sizePx: Int): ImageBitmap? = icons.get(Key(entry.key, entry.info.lastChangedTimestamp, sizePx))
 
