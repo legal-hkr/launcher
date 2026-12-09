@@ -7,11 +7,12 @@ Ekran główny:
 - Foldery tworzone przez upuszczenie aplikacji na inną, nazwane według kategorii aplikacji, ze zmianą nazwy jednym dotknięciem
 - Widżety z listy z podglądami i wyszukiwaniem, dodawane dotknięciem albo przeciągane na wybrane miejsce, ze zmianą rozmiaru uchwytami
 - Aplikacje mogą poprosić o dodanie skrótu albo widżetu do ekranu głównego
+- Szare ikony aplikacji wstrzymanych, zarchiwizowanych i służbowych przy wstrzymanym profilu, kłódka na aplikacjach pod systemową blokadą, pierścień postępu wokół instalowanych aplikacji
 
 Szuflada aplikacji i wyszukiwanie:
-- Aplikacje od A do Ż z szybkim przewijaniem, ostatnio otwieranymi na górze i własnymi folderami
+- Aplikacje od A do Ż z szybkim przewijaniem, ostatnio otwieranymi na górze, własnymi folderami i instalowanymi aplikacjami widocznymi od razu
 - Jedno pole do wyszukiwania aplikacji, ich skrótów i stron w Internecie, przez DuckDuckGo albo wyszukiwarkę przeglądarki
-- Menu aplikacji ze skrótami do przeciągnięcia na ekran, widżetami aplikacji, informacjami, ukrywaniem i odinstalowaniem
+- Menu aplikacji ze skrótami do przeciągnięcia na ekran, najnowszym powiadomieniem, widżetami aplikacji, informacjami, ukrywaniem i odinstalowaniem
 - Profile osobisty i służbowy obok siebie, ze wstrzymywaniem i wznawianiem
 
 Prywatność:
@@ -20,6 +21,7 @@ Prywatność:
 
 Poza tym:
 - Siatka 4 × 5 ze średnimi ikonami albo 5 × 6 z małymi, etykiety w jednym albo dwóch wierszach albo bez nich, cztery kształty ikon
+- Ikony tematyczne w kolorach telefonu, tylko na ekranie głównym albo także w szufladzie, oraz kropki powiadomień
 - Wyszukiwanie przesunięciem w dół, przesuwanie tapety i nowe aplikacje na ekranie głównym, każde z osobna do włączenia albo wyłączenia
 - Polski i angielski, niezależnie od języka systemu
 - Wygląd Material 3 Expressive w kolorach telefonu i rozmyta tapeta za szufladą

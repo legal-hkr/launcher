@@ -1,0 +1,11 @@
+v0.2.0
+
+Nowości:
+- Ikony tematyczne, tylko na ekranie głównym albo także w szufladzie
+- Kropki powiadomień i najnowsze powiadomienie aplikacji w jej menu
+- Stany ikon: aplikacja wstrzymana, zarchiwizowana (przywracana dotknięciem), na wyjętej karcie SD, ze wstrzymanego profilu służbowego albo pod blokadą aplikacji
+- Instalowane aplikacje od razu w szufladzie, z postępem
+
+Zmiany:
+- Ikony, etykiety i widżety w rozmiarach systemowego ekranu głównego
+- Ostatnio otwierane aplikacje oddzielone linią

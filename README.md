@@ -2,7 +2,7 @@
 
 A private home screen for Android: pages of apps, folders and widgets, an app drawer with search, work profile support and hidden apps, with no Internet access.
 
-**Current version**: v0.1.0
+**Current version**: v0.2.0
 
 Source code and releases: [git.hnet.sh/hkr/launcher](https://git.hnet.sh/hkr/launcher)
 
@@ -25,12 +25,13 @@ Launcher replaces your phone’s home screen. It lays out the apps you already h
 - **Folders**: Drop an app onto another; folders get a name from the apps’ category, can be renamed and reordered, and their previews make room as an app joins
 - **Widgets**: A picker with previews and search; add with a tap or drag a preview to its place, resize with handles, reconfigure them, or remove them with Undo
 - **Requests from apps**: Apps can ask to add a shortcut or a widget to the home screen
+- **App states**: Suspended and archived apps grayed out (an archived app is restored with a tap), apps on a missing SD card faded, paused work apps grayed out, a lock on apps under the system’s App lock, and a progress ring around apps being installed
 
 ### App drawer and search
 
-- **Drawer**: Apps A–Z with a fast scroller, recently opened apps on top, and folders of its own
+- **Drawer**: Apps A–Z with a fast scroller, recently opened apps on top, folders of its own, and apps being installed shown right away
 - **Search**: Apps, their shortcuts and the web from one field; DuckDuckGo or the browser’s own search engine
-- **App menu**: Shortcuts to drag out, the app’s widgets, app info, hiding, removing or adding to the home screen, and uninstalling
+- **App menu**: Shortcuts to drag out, the app’s newest notification and widgets, app info, hiding, removing or adding to the home screen, and uninstalling
 - **Work profile**: Personal and Work side by side, with Pause and Resume
 
 ### Privacy
@@ -41,12 +42,15 @@ Launcher replaces your phone’s home screen. It lays out the apps you already h
 ### Settings
 
 - **Home screen**: A 4 × 5 grid with medium icons or 5 × 6 with small ones, labels on one or two lines or none, the search field, new apps on the home screen, wallpaper scrolling, swipe down to search
-- **Icons**: Four shapes for every icon and folder
+- **Icons**: Four shapes for every icon and folder; themed icons in the phone’s colors, on the home screen only or in the drawer too; notification dots
 - **Language**: English or Polish, independent of the system language
 
 ## Permissions
 
 - **Delete apps** (request only): Uninstalling from an app’s menu opens the system’s confirmation
+- **See all apps**: Needed to show apps being installed or restored from the archive; the system tells a launcher about an installation only if the launcher can see the app
+- **App lock**: Shows which apps are under the system’s App lock (granted with the home screen role)
+- **Notification access** (optional, in the system settings): Notification dots and the notification in an app’s menu; nothing leaves the phone
 - No Internet permission
 
 ## Requirements

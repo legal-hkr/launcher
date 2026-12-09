@@ -7,11 +7,12 @@ Home screen:
 - Folders made by dropping one app onto another, named after the apps’ category, renamed with a tap
 - Widgets from a picker with previews and search, added with a tap or dragged to their place, resized with handles
 - Apps can ask to add a shortcut or a widget to the home screen
+- Suspended, archived and paused work apps grayed out, a lock on apps under the system’s App lock, a progress ring around apps being installed
 
 App drawer and search:
-- Apps A–Z with a fast scroller, recently opened apps on top, and folders of its own
+- Apps A–Z with a fast scroller, recently opened apps on top, folders of its own, and apps being installed shown right away
 - One field for apps, their shortcuts and the web, with DuckDuckGo or the browser’s own search engine
-- An app menu with shortcuts you can drag out, the app’s widgets, app info, hiding and uninstalling
+- An app menu with shortcuts you can drag out, the app’s newest notification, its widgets, app info, hiding and uninstalling
 - Personal and Work profiles side by side, with Pause and Resume
 
 Privacy:
@@ -20,6 +21,7 @@ Privacy:
 
 And also:
 - A 4 × 5 grid with medium icons or 5 × 6 with small ones, labels on one or two lines or none, four icon shapes
+- Themed icons in the phone’s colors, on the home screen only or in the drawer too, and notification dots
 - Swipe down to search, wallpaper scrolling and new apps on the home screen, each one optional
 - English and Polish, independent of the system language
 - Material 3 Expressive design with your phone’s colors, and the wallpaper blurred behind the drawer

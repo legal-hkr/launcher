@@ -1,0 +1,11 @@
+v0.2.0
+
+New:
+- Themed icons, on the home screen only or in the app drawer too
+- Notification dots, and an app’s newest notification in its menu
+- Icon states: suspended, archived (restored with a tap), on a missing SD card, paused work apps and App lock
+- Apps being installed appear in the drawer right away, with their progress
+
+Changes:
+- Icons, labels and widgets sized as in the system’s launcher
+- Recently opened apps set apart by a line
