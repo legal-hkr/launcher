@@ -206,4 +206,5 @@
     <string name="title_dots_access">Dostęp do powiadomień – przyznany</string>
     <string name="desc_dots_no_access">Bez niego nie ma kropek. Przyznaj go w ustawieniach systemu.</string>
     <string name="label_now">teraz</string>
+    <string name="msg_sd_unavailable">Karta SD z tą aplikacją jest niedostępna.</string>
 </resources>

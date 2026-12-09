@@ -1,5 +1,17 @@
 package sh.hnet.launcher.ui.components
 
+import sh.hnet.launcher.apps.QUEUED
+import androidx.compose.ui.graphics.CompositingStrategy
+import sh.hnet.launcher.apps.Install
+import sh.hnet.launcher.R
+import androidx.graphics.shapes.toPath
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -87,7 +99,7 @@ private fun iconCache(): IconCache = (LocalContext.current.applicationContext as
  * in `surfaceContainerHigh`, so nothing jumps when it arrives.
  */
 @Composable
-fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier, dot: Boolean = false) {
+fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier, dot: Boolean = false, marks: Boolean = false) {
     val icons = iconCache()
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
     val badge = remember(entry.user, sizePx) { if (entry.key.profile == Profile.MAIN) null else icons.profileBadge(entry.user, sizePx) }
@@ -108,16 +120,188 @@ fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier, dot: Boole
     } else {
         null
     }
+    // Its state (SPEC §4.6): gray while suspended, paused or archived; faded while suspended or paused (60 %) or its
+    // storage is gone (38 %). An installed app being updated keeps its look and opens as usual (as Launcher3): the
+    // ring is for an app coming back from the archive (and for new ones, in the drawer)
+    val states = LocalIconStates.current
+    val key = entry.key.packageName to entry.user
+    val restoring = entry.archived && key in states.installs
+    val paused = entry.key.profile in states.paused
+    val gray = entry.suspended || entry.archived || paused
+    val faded = when {
+        entry.unavailable -> 0.38f
+        entry.suspended || paused -> 0.6f
+        else -> 1f
+    }
     Box(modifier.size(size)) {
-        when {
-            !themed -> ShapedIcon(bitmap, size, sizePx)
-            monochrome == null -> ShapedIcon(null, size, sizePx)
-            monochrome.isPresent -> ThemedIcon(monochrome.get(), size, sizePx)
-            else -> ShapedIcon(bitmap, size, sizePx)
+        // Faded without an offscreen layer (it would cut the shadow off at the icon's edge)
+        val fade = if (faded < 1f) Modifier.graphicsLayer { alpha = faded; compositingStrategy = CompositingStrategy.ModulateAlpha } else Modifier
+        Box(Modifier.matchParentSize().then(fade)) {
+            when {
+                !themed -> ShapedIcon(bitmap, size, sizePx, gray = gray)
+                monochrome == null -> ShapedIcon(null, size, sizePx)
+                monochrome.isPresent -> ThemedIcon(monochrome.get(), size, sizePx, gray = gray)
+                else -> ShapedIcon(bitmap, size, sizePx, gray = gray)
+            }
+            // The work profile's badge stands over the icon, outside its shape (the shape would cut it)
+            badge?.let { Image(it, contentDescription = null, modifier = Modifier.matchParentSize()) }
         }
-        // The work profile's badge stands over the icon, outside its shape (the shape would cut it)
-        badge?.let { Image(it, contentDescription = null, modifier = Modifier.matchParentSize()) }
+        // Rings and marks on the launcher's own cells only (not a menu's 24 dp icon or a folder's previews)
+        if (marks) {
+            val start = entry.key.profile != Profile.MAIN
+            when {
+                restoring -> InstallRing({ states.progress[key] ?: QUEUED }, size)
+                entry.archived -> StateBadge(R.drawable.ic_cloud_download, size, start)
+                entry.locked -> StateBadge(R.drawable.ic_lock, size, start)
+            }
+        }
         NotificationDot(dot, size, ring = !(themed && monochrome?.isPresent == true))
+    }
+}
+
+/**
+ * What the home screen knows of apps beyond their entries (SPEC §4.6): the paused profiles and the installs under way;
+ * provided by HomeActivity, none elsewhere.
+ */
+@Immutable
+data class IconStates(
+    val paused: Set<Profile> = emptySet(),
+    val installs: Map<Pair<String, UserHandle>, Install> = emptyMap(),
+    /** The installs' progress, read where the rings are drawn (the same map each time). */
+    val progress: Map<Pair<String, UserHandle>, Float> = emptyMap(),
+)
+
+val LocalIconStates = compositionLocalOf { IconStates() }
+
+private val GRAYSCALE = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+
+/**
+ * A mark at the icon's bottom end (SPEC §4.6, archived: `cloud_download`; owner, 9 Dec 2026: the App lock's lock the
+ * same way): 42 % of the icon, a `surfaceContainerHigh` circle with the symbol in `onSurface`, a 2 dp `surface` ring.
+ * At the bottom start for a work app ([start]): the end is the work badge's.
+ */
+@Composable
+private fun BoxScope.StateBadge(icon: Int, iconSize: Dp, start: Boolean) {
+    val badge = iconSize * 0.42f
+    val out = iconSize * 0.04f
+    Box(
+        Modifier
+            .align(if (start) Alignment.BottomStart else Alignment.BottomEnd)
+            .offset(x = if (start) -out else out, y = out)
+            .size(badge)
+            .background(MaterialTheme.colorScheme.surface, CircleShape)
+            .padding(2.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(badge * 0.6f))
+    }
+}
+
+/**
+ * An install's ring (SPEC §4.6) following the icon's shape 4 dp outside it, 4 dp wide: the track in
+ * `surfaceContainerHigh`, the progress in `primary` from 12 o'clock clockwise with butt caps, so at 100 % it closes
+ * evenly; empty while the install waits in the queue.
+ */
+@Composable
+private fun BoxScope.InstallRing(progress: () -> Float, iconSize: Dp) {
+    val polygon = iconShapePolygon
+    val density = LocalDensity.current
+    val track = MaterialTheme.colorScheme.surfaceContainerHigh.toArgb()
+    val color = MaterialTheme.colorScheme.primary.toArgb()
+    val ring = remember(polygon, iconSize, density) {
+        with(density) { InstallPath(polygon, iconSize.toPx(), (RING_GAP + RING_WIDTH / 2).toPx(), RING_WIDTH.toPx()) }
+    }
+    Box(
+        Modifier.matchParentSize().drawBehind {
+            // Read here: a new progress redraws the ring, nothing is composed again
+            val shown = progress()
+            drawIntoCanvas { canvas ->
+                ring.paint.color = track
+                canvas.nativeCanvas.drawPath(ring.path, ring.paint)
+                if (shown > 0f) {
+                    ring.paint.color = color
+                    canvas.nativeCanvas.drawPath(ring.segment(shown), ring.paint)
+                }
+            }
+        },
+    )
+}
+
+private val RING_GAP = 4.dp
+private val RING_WIDTH = 4.dp
+
+/** The icon's shape [outside] px larger on every side, measured from its point nearest 12 o'clock. */
+private class InstallPath(polygon: RoundedPolygon, iconPx: Float, outside: Float, width: Float) {
+    val path: android.graphics.Path = polygon.toPath().apply {
+        transform(android.graphics.Matrix().apply {
+            setScale(iconPx + 2 * outside, iconPx + 2 * outside)
+            postTranslate(-outside, -outside)
+        })
+    }
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = width
+        strokeCap = android.graphics.Paint.Cap.BUTT
+    }
+    private val measure = android.graphics.PathMeasure(path, true)
+    private val length = measure.length
+    // Where 12 o'clock is: the point at the top nearest the middle
+    private val start: Float = run {
+        val point = FloatArray(2)
+        val middle = iconPx / 2
+        var best = 0f
+        var bestScore = Float.MAX_VALUE
+        val steps = 360
+        for (i in 0 until steps) {
+            val at = length * i / steps
+            measure.getPosTan(at, point, null)
+            val score = kotlin.math.abs(point[0] - middle) + (point[1] + outside) * 4
+            if (score < bestScore) {
+                bestScore = score
+                best = at
+            }
+        }
+        best
+    }
+    // Which way along the path is clockwise: a little after the start the point must be to the right of the middle
+    private val clockwise: Boolean = run {
+        val point = FloatArray(2)
+        measure.getPosTan((start + length * 0.05f) % length, point, null)
+        point[0] > iconPx / 2
+    }
+    private val segment = android.graphics.Path()
+
+    /** The ring from 12 o'clock clockwise to [fraction] of the way round. */
+    fun segment(fraction: Float): android.graphics.Path {
+        segment.reset()
+        val span = length * fraction.coerceIn(0f, 1f)
+        val from = if (clockwise) start else (start - span + length) % length
+        val to = from + span
+        if (to <= length) {
+            measure.getSegment(from, to, segment, true)
+        } else {
+            measure.getSegment(from, length, segment, true)
+            // Continuing the same line past the path's own start: no seam where two caps would meet
+            measure.getSegment(0f, to - length, segment, false)
+        }
+        return segment
+    }
+}
+
+/**
+ * An app being installed that has no icon yet (SPEC §4.6, LOGIKA §14.5): the installer's picture of it, gray in the
+ * launcher's shape, with the ring.
+ */
+@Composable
+fun InstallingIcon(install: Install, size: Dp, modifier: Modifier = Modifier) {
+    val sizePx = with(LocalDensity.current) { size.roundToPx() }
+    val image = remember(install.icon) { install.icon?.asImageBitmap() }
+    val progress = LocalIconStates.current.progress
+    val key = install.packageName to install.user
+    Box(modifier.size(size)) {
+        ShapedIcon(image, size, sizePx, gray = true)
+        InstallRing({ progress[key] ?: QUEUED }, size)
     }
 }
 
@@ -182,7 +366,7 @@ private val BADGE = 18.dp
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Modifier = Modifier) {
+private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Modifier = Modifier, gray: Boolean = false) {
     val icons = iconCache()
     val polygon = iconShapePolygon
     val shape = polygon.toShape()
@@ -193,7 +377,7 @@ private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Mo
             .drawBehind { drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) },
     ) {
         if (bitmap != null) {
-            Image(bitmap, contentDescription = null, modifier = Modifier.matchParentSize().clip(shape))
+            Image(bitmap, contentDescription = null, colorFilter = if (gray) GRAYSCALE else null, modifier = Modifier.matchParentSize().clip(shape))
         } else {
             Box(Modifier.matchParentSize().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh))
         }
@@ -208,7 +392,7 @@ private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Mo
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ThemedIcon(monochrome: ImageBitmap, size: Dp, sizePx: Int) {
+private fun ThemedIcon(monochrome: ImageBitmap, size: Dp, sizePx: Int, gray: Boolean = false) {
     val icons = iconCache()
     val polygon = iconShapePolygon
     val shape = polygon.toShape()
@@ -217,7 +401,9 @@ private fun ThemedIcon(monochrome: ImageBitmap, size: Dp, sizePx: Int) {
     val shadow = remember(polygon, sizePx) { icons.shadow(polygon, sizePx) }
     // The system launcher's own tones (iconloaderlib's themed_icon_color): softer than the theme's primary, which
     // Android 16 and later make more saturated (owner, 9 Dec 2026: too much for the eyes at high contrast)
-    val tint = colorResource(if (isSystemInDarkTheme()) android.R.color.system_accent1_200 else android.R.color.system_accent1_700)
+    val accent = colorResource(if (isSystemInDarkTheme()) android.R.color.system_accent1_200 else android.R.color.system_accent1_700)
+    // Gray (SPEC §4.6): the same lightness without its hue
+    val tint = if (gray) MaterialTheme.colorScheme.onSurfaceVariant else accent
     Box(
         Modifier
             .size(size)

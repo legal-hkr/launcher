@@ -747,10 +747,16 @@ class HomeModel(
         layout.grids.values.forEach { grid -> grid.pages.forEach { page -> page.items.forEach { collect(it.item) } } }
         layout.drawerFolders.values.forEach { folders -> folders.forEach(::collect) }
         var result = layout
+        // Apps on storage that is out at the start (an SD card): no activity listed, but theirs stay until it is back
+        val storageOut = HashSet<Pair<String, Profile>>()
         for ((packageName, profile) in packages) {
-            if (!apps.isInstalled(packageName, profile)) result = LayoutOps.removePackage(result, packageName, profile)
+            if (!apps.isInstalled(packageName, profile)) {
+                result = LayoutOps.removePackage(result, packageName, profile)
+            } else if (apps.onStorageOut(packageName, profile)) {
+                storageOut += packageName to profile
+            }
         }
-        return withoutMissingActivities(result, null)
+        return withoutMissingActivities(result, null, storageOut)
     }
 
     /** An older layout's grid (columns and rows chosen apart) as the nearest of the grid choices. */
@@ -764,11 +770,12 @@ class HomeModel(
      * [layout] without app icons whose activity isn't in the list while its profile is there and running (a paused
      * work profile may list nothing, so it is left alone); only [packageName]'s when given.
      */
-    private fun withoutMissingActivities(layout: Layout, packageName: String?): Layout {
+    private fun withoutMissingActivities(layout: Layout, packageName: String?, keep: Set<Pair<String, Profile>> = emptySet()): Layout {
         val list = apps.apps.value
         return LayoutOps.removeWhere(layout) { item ->
             item is AppItem &&
                 (packageName == null || item.app.packageName == packageName) &&
+                (item.app.packageName to item.app.profile) !in keep &&
                 item.app.profile in list.users && item.app.profile !in list.paused && item.app.profile !in apps.guessed &&
                 list.find(item.app) == null
         }

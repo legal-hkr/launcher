@@ -1,5 +1,6 @@
 package sh.hnet.launcher.ui.home
 
+import sh.hnet.launcher.ui.components.LocalIconStates
 import sh.hnet.launcher.ui.components.LocalDrawerThemedIcons
 import sh.hnet.launcher.ui.components.LocalThemedIcons
 import sh.hnet.launcher.GridChoice
@@ -428,12 +429,30 @@ fun HomeScreen(
     }
 
     val couldNotOpen = stringResource(R.string.error_app_not_opened)
+    val sdUnavailable = stringResource(R.string.msg_sd_unavailable)
     val couldNotOpenShortcut = stringResource(R.string.error_shortcut_not_opened)
     val couldNotOpenBrowser = stringResource(R.string.error_browser_not_opened)
     val show = stringResource(R.string.button_show)
     val context = LocalContext.current
     val failed: (String, Exception) -> Unit = { message, e -> scope.reportFailure(snackbars, message, e.toString(), show) { errorShown = it } }
-    val openApp: (AppEntry, Rect, Boolean) -> Unit = { entry, bounds, fromSearch ->
+    val openApp: (AppEntry, Rect, Boolean) -> Unit = open@{ entry, bounds, fromSearch ->
+        // Its state first (SPEC §4.6): storage gone – said; its paused profile – resumed; coming back from the archive – nothing.
+        // Suspended and archived apps open: the system says why, or brings the app back from the archive
+        when {
+            entry.unavailable -> {
+                scope.launch { snackbars.showSnackbar(sdUnavailable, duration = SnackbarDuration.Short) }
+                return@open
+            }
+            entry.key.profile in appList.paused -> {
+                try {
+                    app.apps.setPaused(entry.key.profile, paused = false)
+                } catch (e: SecurityException) {
+                    failed(couldNotOpen, e)
+                }
+                return@open
+            }
+            entry.archived && (entry.key.packageName to entry.user) in app.apps.installs.value -> return@open
+        }
         try {
             app.apps.launch(entry, view, bounds.toWindowRect())
             if (recentEnabled) app.recents.record(entry.key) { appList.find(it) != null }
@@ -1325,6 +1344,11 @@ fun HomeScreen(
             val drawerApps = remember(appList, hiddenApps) {
                 (appList.apps - Profile.PRIVATE).mapValues { (_, list) -> list.filter { (it.key.packageName to it.key.profile) !in hiddenApps } }
             }
+            // A hidden app installed again stays out of the drawer while it installs too
+            val iconStates = LocalIconStates.current
+            val drawerStates = remember(iconStates, hiddenApps) {
+                iconStates.copy(installs = iconStates.installs.filterValues { install -> install.profile == null || (install.packageName to install.profile) !in hiddenApps })
+            }
             val recent = remember(recentKeys, appList, recentEnabled, hiddenApps) {
                 if (recentEnabled) recentKeys.mapNotNull { appList.find(it) }.filter { it.key.profile != Profile.PRIVATE && (it.key.packageName to it.key.profile) !in hiddenApps } else emptyList()
             }
@@ -1348,7 +1372,7 @@ fun HomeScreen(
                     // The sheet takes every touch on it: nothing reaches the home screen under it
                     .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) }),
             ) {
-                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalDrawerTargets provides drawerTargets, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp, LocalThemedIcons provides LocalDrawerThemedIcons.current, LocalLabelSize provides labelSize) {
+                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalDrawerTargets provides drawerTargets, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp, LocalThemedIcons provides LocalDrawerThemedIcons.current, LocalLabelSize provides labelSize, LocalIconStates provides drawerStates) {
                     AppDrawer(
                         drawer = drawer,
                         columns = columns,

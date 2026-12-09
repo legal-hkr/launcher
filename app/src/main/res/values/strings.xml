@@ -207,4 +207,5 @@
     <string name="title_dots_access">Notification access – granted</string>
     <string name="desc_dots_no_access">Without it, no dots appear. Grant it in the system settings.</string>
     <string name="label_now">now</string>
+    <string name="msg_sd_unavailable">The SD card with this app isn’t available.</string>
 </resources>

@@ -733,6 +733,7 @@ private fun HomeIcon(item: AppItem, source: DragSource, page: Int?, entry: AppEn
                     .graphicsLayer { intoFolder(folding, iconPx, held.value) }
                     .onGloballyPositioned { bounds = it.boundsInWindow() },
                 dot = LocalNotificationDots.current.has(entry),
+                marks = true,
             )
         }
         if (labelWidth != null) {

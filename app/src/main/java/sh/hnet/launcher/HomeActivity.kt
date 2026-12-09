@@ -1,5 +1,7 @@
 package sh.hnet.launcher
 
+import sh.hnet.launcher.ui.components.LocalIconStates
+import sh.hnet.launcher.ui.components.IconStates
 import androidx.compose.runtime.remember
 import sh.hnet.launcher.ui.components.LocalNotificationDots
 import sh.hnet.launcher.ui.components.NotificationDots
@@ -87,11 +89,15 @@ class HomeActivity : ComponentActivity() {
                 val access by app.notifications.access.collectAsStateWithLifecycle()
                 val dotsOn by app.preferences.notificationDots.collectAsStateWithLifecycle(true)
                 val dots = remember(notified, access, dotsOn) { NotificationDots(if (access && dotsOn) notified.keys else emptySet()) }
+                // Icon states (SPEC §4.6): paused profiles and installs under way
+                val appList by app.apps.apps.collectAsStateWithLifecycle()
+                val installs by app.apps.installs.collectAsStateWithLifecycle()
+                val states = remember(appList.paused, installs) { IconStates(appList.paused, installs, app.apps.installProgress) }
                 val current = shape
                 val home = themed
                 val drawer = themedInDrawer
                 if (current != null && home != null && drawer != null) {
-                    CompositionLocalProvider(LocalIconShape provides current, LocalThemedIcons provides home, LocalDrawerThemedIcons provides (home && drawer), LocalNotificationDots provides dots) {
+                    CompositionLocalProvider(LocalIconShape provides current, LocalThemedIcons provides home, LocalDrawerThemedIcons provides (home && drawer), LocalNotificationDots provides dots, LocalIconStates provides states) {
                         HomeScreen(
                             blurSupported = blurSupported.value,
                             darkText = darkText.value,

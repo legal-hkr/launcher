@@ -60,7 +60,7 @@ class IconCache(private val context: Context) {
     fun peek(entry: AppEntry, sizePx: Int): ImageBitmap? = icons.get(Key(entry.key, entry.stamp, sizePx))
 
     suspend fun load(entry: AppEntry, sizePx: Int): ImageBitmap? =
-        load(Key(entry.key, entry.stamp, sizePx)) { entry.info.getIcon(densityDpi) }
+        load(Key(entry.key, entry.stamp, sizePx)) { appIcon(entry) }
 
     /**
      * The app's monochrome layer for its themed icon, when it is ready: null not yet asked, empty when the app has
@@ -73,7 +73,7 @@ class IconCache(private val context: Context) {
         val key = Key(entry.key, entry.stamp, sizePx)
         monochromes.get(key)?.let { return it }
         return withContext(dispatcher) {
-            val layer = (entry.info.getIcon(densityDpi) as? AdaptiveIconDrawable)?.monochrome
+            val layer = (appIcon(entry) as? AdaptiveIconDrawable)?.monochrome
             val result = if (layer == null) {
                 Optional.empty()
             } else {
@@ -87,6 +87,16 @@ class IconCache(private val context: Context) {
             monochromes.put(key, result)
             result
         }
+    }
+
+    /**
+     * The app's icon, or none when it can't be read now: its package's storage going out (an SD card taken out) makes
+     * its resources fail mid-read, which must not take the launcher down.
+     */
+    private fun appIcon(entry: AppEntry): Drawable? = try {
+        entry.info.getIcon(densityDpi)
+    } catch (_: RuntimeException) {
+        null
     }
 
     fun peek(entry: ShortcutEntry, sizePx: Int): ImageBitmap? = icons.get(Key(entry.key, entry.info.lastChangedTimestamp, sizePx))

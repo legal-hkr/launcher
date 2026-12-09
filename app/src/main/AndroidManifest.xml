@@ -5,6 +5,16 @@
     <!-- Each permission comes with the stage that needs it and is listed in CLAUDE.md (and in tools/sign-release.sh); never INTERNET. -->
     <!-- Uninstall in an app's menu: the system's uninstall dialog (ACTION_DELETE) -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- The App lock's state of apps (Android 17 QPR2), told only to the home app holding it: a lock on their icons
+         (stage 6c; granted with the home role) -->
+    <uses-permission android:name="android.permission.LOCK_APPS" />
+    <!-- Every package visible (owner, 9 Dec 2026, stage 6c): the system shows a launcher the installer sessions only of
+         packages it can see, and an app being installed for the first time or brought back from the archive isn't
+         installed yet – without it no ring and no icon while installing. A launcher's usual permission (Launcher3's
+         too); nothing leaves the phone, the app has no Internet -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
 
     <!-- Package visibility without QUERY_ALL_PACKAGES (LOGIKA §2): every app with a launcher icon, and the browsers –
          the default one takes what is typed in the search field (SPEC §9.6). -->

@@ -1,5 +1,12 @@
 package sh.hnet.launcher.apps
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import java.util.concurrent.atomic.AtomicBoolean
+import android.content.pm.PackageInstaller
+import android.graphics.Bitmap
+import android.os.Build
 import android.app.ActivityOptions
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -41,7 +48,24 @@ class AppEntry(
     val user: UserHandle,
     val info: LauncherActivityInfo,
     val stamp: Long,
+    /** Its package is on storage that isn't there now (an SD card taken out): kept, shown faded (SPEC §4.6). */
+    val unavailable: Boolean = false,
 ) {
+    private val flags = info.applicationInfo.flags
+
+    /** Suspended by the system or a device policy (SPEC §4.6): shown gray, a tap lets the system say why. */
+    val suspended: Boolean = flags and ApplicationInfo.FLAG_SUSPENDED != 0
+
+    /** Archived (Android 15): listed while not installed for this user; a tap brings it back (SPEC §4.6). */
+    val archived: Boolean = flags and ApplicationInfo.FLAG_INSTALLED == 0
+
+    /** Under the system's App lock (Android 17 QPR2): a lock on its icon (owner, 9 Dec 2026). */
+    val locked: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+        Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.CINNAMON_BUN_2 && info.applicationInfo.isAppLockEnabled
+
+    /** The same entry with its storage gone or back. */
+    fun withUnavailable(gone: Boolean) = if (gone == unavailable) this else AppEntry(key, label, user, info, stamp, gone)
+
     /** [label] as search compares it, made once per load rather than per keystroke. */
     val searchLabel: String = SearchMatch.normalize(label)
 
@@ -88,6 +112,16 @@ class Duplicates(val signature: String, val defaults: List<String>, val duplicat
 /** The default browser (SPEC §9.6): its [label] from the system, and whether it takes searches (`ACTION_WEB_SEARCH`). */
 data class Browser(val packageName: String, val label: String, val searches: Boolean)
 
+/**
+ * An app being installed or brought back from the archive (SPEC §4.6): its package, user and profile, the installer's
+ * label and icon, and whether it is a first install (no icon of it yet). Its progress is apart
+ * ([AppRepository.installProgress]): a ring redraws, nothing else recomposes.
+ */
+data class Install(val packageName: String, val user: UserHandle, val profile: Profile?, val label: String, val icon: Bitmap?, val isNew: Boolean)
+
+/** An install's progress while it waits in the queue (an empty ring). */
+const val QUEUED = -1f
+
 /** The launcher's pinned shortcuts by key, and the profiles whose answer they are. */
 class PinnedShortcuts(val found: Map<ShortcutKey, ShortcutEntry>, val answered: Set<Profile>)
 
@@ -103,6 +137,9 @@ data class AppList(
 
     fun find(key: AppKey): AppEntry? = apps[key.profile]?.firstOrNull { it.key == key }
 }
+
+/** The App lock's permission (no SDK constant for apps). */
+private const val LOCK_APPS = "android.permission.LOCK_APPS"
 
 /** Shortcuts in an app's menu (SPEC §10.1: the system's per-activity limit, at most 4). */
 private const val MAX_MENU_SHORTCUTS = 4
@@ -133,6 +170,22 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     /** Whether the home role was there at the last resume (shortcuts need it). */
     private var hostSeen = false
 
+    /** Whether the home role was looked at since the start (worker only). */
+    private var hostChecked = false
+
+    /** Whether LOCK_APPS was held at the last look (worker only). */
+    private var lockInfoSeen = false
+
+    private val _installs = MutableStateFlow<Map<Pair<String, UserHandle>, Install>>(emptyMap())
+    /** Apps being installed, updated or brought back from the archive, by package and user (worker's sessions). */
+    val installs: StateFlow<Map<Pair<String, UserHandle>, Install>> = _installs.asStateFlow()
+
+    /** Each install's progress 0…1, [QUEUED] while it waits; read where the rings are drawn. */
+    val installProgress: SnapshotStateMap<Pair<String, UserHandle>, Float> = mutableStateMapOf()
+
+    /** Streamed installs' loading progress below 1 (`onPackageLoadingProgressChanged`), by package and user (worker only). */
+    private val loading = HashMap<Pair<String, UserHandle>, Float>()
+
     private val _shortcutsChanged = MutableStateFlow(0)
     /** Grows when any app's shortcuts change: an open search asks again. */
     val shortcutsChanged: StateFlow<Int> = _shortcutsChanged.asStateFlow()
@@ -142,6 +195,15 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         if (started) return
         started = true
         launcherApps.registerCallback(callback, Handler(Looper.getMainLooper()))
+        // Archived apps: the launcher draws its own mark, not the system's cloud over the icon, and a tap brings the
+        // app back at once, without the system's question first (SPEC §4.6, as Launcher3)
+        launcherApps.setArchiveCompatibility(
+            LauncherApps.ArchiveCompatibilityParams().apply {
+                setEnableIconOverlay(false)
+                setEnableUnarchivalConfirmation(false)
+            },
+        )
+        launcherApps.registerPackageInstallerSessionCallback(context.mainExecutor, sessions)
         val profileChanges = IntentFilter().apply {
             listOf(
                 Intent.ACTION_PROFILE_ADDED, Intent.ACTION_PROFILE_REMOVED,
@@ -184,8 +246,16 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         } catch (_: IllegalStateException) {
             false
         }
-        if (host && !hostSeen) _shortcutsChanged.value++
+        if (host && !hostSeen) {
+            _shortcutsChanged.value++
+        }
+        // The App lock's state is told only to the home app holding LOCK_APPS (granted with the role, after an update
+        // a moment later): read the apps again when it comes after they were read
+        val lockInfo = context.checkSelfPermission(LOCK_APPS) == PackageManager.PERMISSION_GRANTED
+        if (hostChecked && lockInfo && !lockInfoSeen) reloadAll()
+        lockInfoSeen = lockInfo
         hostSeen = host
+        hostChecked = true
         _browser.value = resolveBrowser()
         // The home role may have come or gone meanwhile (shortcuts need it), and nothing announces that
         shortcutCache = null
@@ -381,12 +451,33 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         val users = profiles()
         // Entries that were already there keep their stamp: their icons stay cached (a language change reloads only labels)
         val before = _apps.value.apps.values.flatten().associate { it.key to it.stamp }
-        val apps = users.mapValues { (profile, user) -> load(null, user, profile, before) }
+        // Packages whose storage is out aren't listed by the system: their entries stay, marked (SPEC §4.6)
+        val kept = _apps.value.apps
+        val apps = users.mapValues { (profile, user) -> withUnavailable(load(null, user, profile, before), kept[profile].orEmpty(), user) }
         val paused = users.filter { (profile, user) -> profile != Profile.MAIN && userManager.isQuietModeEnabled(user) }.keys
         _apps.value = AppList(loaded = true, users = users, apps = apps, paused = paused)
+        // The installs' profiles follow the profiles
+        readSessions()
         _browser.value = resolveBrowser()
         shortcutCache = null
         _shortcutsChanged.value++
+    }
+
+    /**
+     * Whether [packageName] in [profile] is installed on storage that is out now (an SD card taken out): the system
+     * lists none of its activities until it is back, and its icons must stay in the layout meanwhile.
+     */
+    suspend fun onStorageOut(packageName: String, profile: Profile): Boolean = withContext(worker) {
+        val user = _apps.value.users[profile] ?: return@withContext false
+        try {
+            val info = launcherApps.getApplicationInfo(packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES, user)
+            info.flags and ApplicationInfo.FLAG_EXTERNAL_STORAGE != 0 && info.flags and ApplicationInfo.FLAG_INSTALLED != 0 &&
+                _apps.value.of(profile).none { it.key.packageName == packageName && !it.unavailable }
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     /** Whether [packageName] is installed in [profile] at all (the layout drops what isn't, LOGIKA §14.2); true when unsure. */
@@ -394,8 +485,9 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         if (profile in guessed) return@withContext true
         val user = _apps.value.users[profile] ?: return@withContext true
         try {
-            launcherApps.getApplicationInfo(packageName, 0, user)
-            true
+            // Archived apps too: theirs are kept (SPEC §4.6, as Launcher3); FLAG_INSTALLED is the user's own state, also
+            // with the storage out
+            installedOrArchived(launcherApps.getApplicationInfo(packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES, user))
         } catch (_: PackageManager.NameNotFoundException) {
             false
         } catch (_: SecurityException) {
@@ -472,13 +564,18 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         val current = _apps.value
         val profile = current.users.entries.firstOrNull { it.value == user }?.key ?: return@launch
         val others = current.of(profile).filter { it.key.packageName != packageName }
-        val fresh = load(packageName, user, profile)
+        // Brought back from the archive: the system says "added", but its icons are where they were – not a new app
+        val wasArchived = current.of(profile).any { it.key.packageName == packageName && it.archived }
+        val fresh = withUnavailable(load(packageName, user, profile), current.of(profile).filter { it.key.packageName == packageName }, user)
         _apps.value = current.copy(apps = current.apps + (profile to others + fresh))
         // Installing or removing a browser can change the default; the package's shortcuts may have gone with it
         _browser.value = resolveBrowser()
         shortcutCache = null
         _shortcutsChanged.value++
-        event?.let { _events.emit(it(profile)) }
+        event?.let { make ->
+            val made = make(profile)
+            _events.emit(if (wasArchived && made is PackageEvent.Installed) PackageEvent.Changed(packageName, profile) else made)
+        }
     }
 
     /** The profiles the launcher shows, by type: the main user, a work profile, Private Space (only with its permission, stage 5). */
@@ -536,15 +633,149 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         }
     }
 
+    /** The installer sessions read again on a change (few, and nothing of ours to drift from the system's); one read waits at most. */
+    private fun readSessions() {
+        if (readPending.getAndSet(true)) return
+        scope.launch(worker) {
+            readPending.set(false)
+            val all = try {
+                launcherApps.allPackageInstallerSessions
+            } catch (_: SecurityException) {
+                emptyList()
+            }
+            val users = _apps.value.users
+            // One per package and user: the running session before a waiting one, the furthest first
+            val chosen = all
+                .filter { it.appPackageName != null && !it.isStaged }
+                .groupBy { it.appPackageName!! to it.user }
+                .mapValues { (_, list) -> list.maxWith(compareBy({ it.isActive }, { it.progress })) }
+            val installs = HashMap<Pair<String, UserHandle>, Install>()
+            val progress = HashMap<Pair<String, UserHandle>, Float>()
+            for ((key, info) in chosen) {
+                installs[key] = Install(key.first, key.second, users.entries.firstOrNull { it.value == key.second }?.key, info.appLabel?.toString().orEmpty(), sessionIcon(info), isNew(key.first, key.second))
+                // A session not running yet waits in the queue: an empty ring
+                progress[key] = if (info.isActive) info.progress else QUEUED
+            }
+            for ((key, loaded) in loading) {
+                if (key in installs) continue
+                installs[key] = Install(key.first, key.second, users.entries.firstOrNull { it.value == key.second }?.key, "", null, isNew(key.first, key.second))
+                progress[key] = loaded
+            }
+            sessionIcons.keys.retainAll(all.map { it.sessionId }.toSet())
+            // The progress first (a new ring's first frame isn't empty), to the rings alone; a new value of the installs
+            // only when they themselves change
+            Snapshot.withMutableSnapshot {
+                installProgress.keys.retainAll(progress.keys)
+                progress.forEach { (key, value) -> if (installProgress[key] != value) installProgress[key] = value }
+            }
+            if (installs != _installs.value) _installs.value = installs
+        }
+    }
+
+    private val readPending = AtomicBoolean(false)
+
+    /** The sessions' icons by id (the list of all sessions comes without them), asked once and on new badging (worker only). */
+    private val sessionIcons = HashMap<Int, Bitmap?>()
+
+    private fun sessionIcon(info: PackageInstaller.SessionInfo): Bitmap? {
+        if (info.sessionId in sessionIcons) return sessionIcons[info.sessionId]
+        val icon = try {
+            context.packageManager.packageInstaller.getSessionInfo(info.sessionId)?.appIcon
+        } catch (_: SecurityException) {
+            null
+        }
+        sessionIcons[info.sessionId] = icon
+        return icon
+    }
+
+    /** Whether [packageName] isn't installed for [user] at all yet (a first install, not an update or an app without an icon). */
+    private fun isNew(packageName: String, user: UserHandle): Boolean = try {
+        !installedOrArchived(launcherApps.getApplicationInfo(packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES, user))
+    } catch (_: PackageManager.NameNotFoundException) {
+        true
+    } catch (_: SecurityException) {
+        false
+    }
+
+    /** Installed for its user, or archived (not an app uninstalled with its data kept). */
+    private fun installedOrArchived(info: ApplicationInfo): Boolean = info.flags and ApplicationInfo.FLAG_INSTALLED != 0 || info.isArchived
+
+    private val sessions = object : PackageInstaller.SessionCallback() {
+        override fun onCreated(sessionId: Int) { readSessions() }
+        override fun onBadgingChanged(sessionId: Int) {
+            // Read after the change, on the worker: a read already waiting would see the old icon
+            scope.launch(worker) {
+                sessionIcons.remove(sessionId)
+                readSessions()
+            }
+        }
+        override fun onActiveChanged(sessionId: Int, active: Boolean) { readSessions() }
+        override fun onProgressChanged(sessionId: Int, progress: Float) { readSessions() }
+        override fun onFinished(sessionId: Int, success: Boolean) { readSessions() }
+    }
+
+    /** A streamed install that ended (or its package went) leaves no ring behind. */
+    private fun forgetLoading(packageName: String, user: UserHandle) {
+        scope.launch(worker) {
+            loading.remove(packageName to user)
+            unavailable.remove(packageName to user)
+            readSessions()
+        }
+    }
+
+    /** Packages whose storage is out (worker only), by name and user. */
+    private val unavailable = HashSet<Pair<String, UserHandle>>()
+
+    /** [fresh] with the earlier entries of packages whose storage is still out, which the system doesn't list now. */
+    private fun withUnavailable(fresh: List<AppEntry>, earlier: List<AppEntry>, user: UserHandle): List<AppEntry> {
+        val listed = fresh.map { it.key.packageName }.toSet()
+        // Listed again: its storage is back, whatever told it
+        unavailable.removeAll { it.second == user && it.first in listed }
+        return fresh + earlier.filter { (it.key.packageName to user) in unavailable && it.key.packageName !in listed }.map { it.withUnavailable(true) }
+    }
+
+    /** The package's storage went (SD card) or came back: its entries stay, marked (SPEC §4.6). */
+    private fun markUnavailable(packageName: String, user: UserHandle, gone: Boolean) = scope.launch(worker) {
+        if (gone) unavailable += packageName to user else unavailable -= packageName to user
+        val current = _apps.value
+        val profile = current.users.entries.firstOrNull { it.value == user }?.key ?: return@launch
+        val list = current.of(profile).map { if (it.key.packageName == packageName) it.withUnavailable(gone) else it }
+        _apps.value = current.copy(apps = current.apps + (profile to list))
+    }
+
     private val callback = object : LauncherApps.Callback() {
-        override fun onPackageAdded(packageName: String, user: UserHandle) { reloadPackage(packageName, user) { PackageEvent.Installed(packageName, it) } }
+        override fun onPackageAdded(packageName: String, user: UserHandle) {
+            forgetLoading(packageName, user)
+            reloadPackage(packageName, user) { PackageEvent.Installed(packageName, it) }
+        }
         override fun onPackageChanged(packageName: String, user: UserHandle) { reloadPackage(packageName, user) { PackageEvent.Changed(packageName, it) } }
-        override fun onPackageRemoved(packageName: String, user: UserHandle) { reloadPackage(packageName, user) { PackageEvent.Removed(packageName, it) } }
+        override fun onPackageRemoved(packageName: String, user: UserHandle) {
+            forgetLoading(packageName, user)
+            reloadPackage(packageName, user) { PackageEvent.Removed(packageName, it) }
+        }
         override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
-            packageNames.forEach { reloadPackage(it, user) }
+            packageNames.forEach {
+                markUnavailable(it, user, gone = false)
+                reloadPackage(it, user)
+            }
         }
         override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) {
+            // Being replaced (an update): reloaded when it is back; else its storage went – kept, faded
+            packageNames.forEach { if (replacing) reloadPackage(it, user) else markUnavailable(it, user, gone = true) }
+        }
+        override fun onPackagesSuspended(packageNames: Array<out String>, user: UserHandle) {
             packageNames.forEach { reloadPackage(it, user) }
+        }
+        override fun onPackagesUnsuspended(packageNames: Array<out String>, user: UserHandle) {
+            packageNames.forEach { reloadPackage(it, user) }
+        }
+        override fun onPackageLoadingProgressChanged(packageName: String, user: UserHandle, progress: Float) {
+            // On the worker, as the sessions are read: one thread touches the map
+            scope.launch(worker) {
+                val key = packageName to user
+                if (progress < 1f) loading[key] = progress else loading.remove(key)
+                readSessions()
+            }
         }
         override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<ShortcutInfo>, user: UserHandle) { shortcutsChanged() }
     }

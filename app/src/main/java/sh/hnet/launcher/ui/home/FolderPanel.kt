@@ -372,6 +372,7 @@ private fun FolderCell(item: AppItem, entry: AppEntry, iconSize: Dp, cellWidth: 
                 }
                 .onGloballyPositioned { bounds = it.boundsInWindow() },
             dot = LocalNotificationDots.current.has(entry),
+            marks = true,
         )
         Spacer(Modifier.height(LABEL_GAP))
         Text(

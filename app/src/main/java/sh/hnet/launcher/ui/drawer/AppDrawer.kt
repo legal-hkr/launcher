@@ -1,5 +1,8 @@
 package sh.hnet.launcher.ui.drawer
 
+import sh.hnet.launcher.apps.Install
+import sh.hnet.launcher.ui.components.InstallingIcon
+import sh.hnet.launcher.ui.components.LocalIconStates
 import androidx.compose.material3.HorizontalDivider
 import sh.hnet.launcher.ui.home.LABEL_GAP
 import sh.hnet.launcher.ui.home.iconLabelStyle
@@ -206,7 +209,9 @@ fun AppDrawer(
     // The list (SPEC §6.3, §6.7): the chosen profile's apps not in its drawer folders, and those folders (with at least
     // two apps still installed), all in the drawer's order – a folder by its name, an unnamed one by its first app
     val folders = drawerFolders[profile].orEmpty()
-    val listEntries = remember(sorted, folders, apps, order) {
+    // Apps being installed that have no icon yet (SPEC §4.6): listed by the installer's name and picture
+    val installs = LocalIconStates.current.installs
+    val listEntries = remember(sorted, folders, apps, order, installs, profile) {
         val byKey = apps.values.flatten().associateBy { it.key }
         val folderEntries = folders.mapNotNull { folder ->
             val previews = folder.items.mapNotNull { (it as? AppItem)?.let { item -> byKey[item.app] } }
@@ -214,7 +219,11 @@ fun AppDrawer(
         }
         val inFolders = folderEntries.flatMap { it.previews.map { entry -> entry.key } }.toSet()
         val loose = sorted.filter { it.key.profile == profile && it.key !in inFolders }.map { DrawerEntry.App(it) }
-        order.sorted(loose + folderEntries, label = { it.label }, tieBreak = { it.key.toString() })
+        // First installs only (not updates, not packages without an icon); hidden apps are taken out by the home screen
+        val installing = installs.values
+            .filter { it.isNew && it.profile == profile && it.label.isNotBlank() }
+            .map { DrawerEntry.Installing(it) }
+        order.sorted(loose + folderEntries + installing, label = { it.label }, tieBreak = { it.key.toString() })
     }
     val byKey = remember(apps) { apps.values.flatten().associateBy { it.key } }
     val gridState = rememberLazyGridState()
@@ -603,6 +612,7 @@ private fun AllApps(
                     // A loose app takes drops (it becomes a drawer folder with the dropped app)
                     is DrawerEntry.App -> AppCell(entry.entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpen, mergeKey = entry.entry.key, modifier = Modifier.animateItem())
                     is DrawerEntry.Folder -> DrawerFolderCell(entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpenFolder, modifier = Modifier.animateItem())
+                    is DrawerEntry.Installing -> InstallingCell(entry.install, iconSize, Modifier.animateItem())
                 }
             }
         }
@@ -689,6 +699,7 @@ internal fun AppCell(
                         if (mergeKey != null) targets.centers[mergeKey] = iconBounds.center
                     },
                 dot = LocalNotificationDots.current.has(entry),
+                marks = true,
             )
         }
         Spacer(Modifier.height(LABEL_GAP))
@@ -720,11 +731,40 @@ sealed interface DrawerEntry {
         override val gridKey get() = "app:" + entry.key.component + ":" + entry.key.profile
     }
 
+    /** An app being installed that has no icon yet: the installer's name and picture, its progress. */
+    class Installing(val install: Install) : DrawerEntry {
+        override val label get() = install.label
+        override val key: Any get() = install.packageName to install.user
+        override val gridKey get() = "install:" + install.packageName + ":" + install.user.hashCode()
+    }
+
     /** A folder with the apps it shows (installed ones); unnamed, it sorts by its first app. */
     class Folder(val folder: FolderItem, val previews: List<AppEntry>) : DrawerEntry {
         override val label get() = folder.name.ifEmpty { previews.firstOrNull()?.label.orEmpty() }
         override val key: Any get() = folder.id
         override val gridKey get() = "folder:" + folder.id
+    }
+}
+
+/** An app being installed (SPEC §4.6): its picture gray with the ring, its name; a tap does nothing yet. */
+@Composable
+private fun InstallingCell(install: Install, iconSize: Dp, modifier: Modifier = Modifier) {
+    Column(
+        modifier.height(LocalCellHeight.current),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        InstallingIcon(install, iconSize)
+        Spacer(Modifier.height(LABEL_GAP))
+        Text(
+            install.label,
+            style = iconLabelStyle(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        )
     }
 }
 
