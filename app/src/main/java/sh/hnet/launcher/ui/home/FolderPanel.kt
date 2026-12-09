@@ -178,7 +178,10 @@ fun FolderPanel(
         val left = (with(density) { maxWidth.toPx() } - widthPx) / 2
         // Over its icon, clear of the status bar and the dock; from the dock it opens above the dock (SPEC §5.1)
         val wanted = if (open.docked) open.icon.top - with(density) { 16.dp.toPx() } - heightPx else open.icon.center.y - heightPx / 2
-        val panelTop = wanted.coerceIn(topPx, (minOf(bottomLimit, maxPx) - heightPx).coerceAtLeast(topPx))
+        // Never against the keyboard (the space above it while the name is edited): 16 dp clear of it, as of the screen's
+        // bottom (owner, 9 Dec 2026)
+        val clearPx = with(density) { 16.dp.toPx() }
+        val panelTop = wanted.coerceIn(topPx, (minOf(bottomLimit, maxPx - clearPx) - heightPx).coerceAtLeast(topPx))
         val panelCenter = Offset(left + widthPx / 2, panelTop + heightPx / 2)
         // surfaceContainerHigh as the folder's icon it grows from (the owner, 9 Dec 2026), translucent over the blur
             // Over the drawer's sheet (which is surfaceContainerHigh) one level above it, or the panel would melt into it
