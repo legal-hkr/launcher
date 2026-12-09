@@ -111,9 +111,8 @@ fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier, dot: Boole
     Box(modifier.size(size)) {
         when {
             !themed -> ShapedIcon(bitmap, size, sizePx)
-            // Without a shadow while read: a themed icon has none
-            monochrome == null -> ShapedIcon(null, size, sizePx, shadowed = false)
-            monochrome.isPresent -> ThemedIcon(monochrome.get(), size)
+            monochrome == null -> ShapedIcon(null, size, sizePx)
+            monochrome.isPresent -> ThemedIcon(monochrome.get(), size, sizePx)
             else -> ShapedIcon(bitmap, size, sizePx)
         }
         // The work profile's badge stands over the icon, outside its shape (the shape would cut it)
@@ -183,7 +182,7 @@ private val BADGE = 18.dp
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Modifier = Modifier, shadowed: Boolean = true) {
+private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Modifier = Modifier) {
     val icons = iconCache()
     val polygon = iconShapePolygon
     val shape = polygon.toShape()
@@ -191,7 +190,7 @@ private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Mo
     Box(
         modifier
             .size(size)
-            .drawBehind { if (shadowed) drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) },
+            .drawBehind { drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) },
     ) {
         if (bitmap != null) {
             Image(bitmap, contentDescription = null, modifier = Modifier.matchParentSize().clip(shape))
@@ -205,16 +204,27 @@ private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Mo
  * A themed icon (SPEC §4.2): the app's monochrome layer in the system launcher's tone (accent 1 at 700, 200 in the
  * dark) on `surfaceContainerHigh`, the home screen's search field's color (owner, 9 Dec 2026: the SPEC's
  * `onPrimaryContainer` on `primaryContainer` came out inverted under the system's monochrome style, whose containers
- * are light in the dark theme and dark in the light one), in the launcher's shape, without a shadow.
+ * are light in the dark theme and dark in the light one), in the launcher's shape, over the icons' shadow.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ThemedIcon(monochrome: ImageBitmap, size: Dp) {
-    val shape = iconShapePolygon.toShape()
+private fun ThemedIcon(monochrome: ImageBitmap, size: Dp, sizePx: Int) {
+    val icons = iconCache()
+    val polygon = iconShapePolygon
+    val shape = polygon.toShape()
+    // The icons' shadow as every icon (owner, 9 Dec 2026, over SPEC §4.2: themed icons in folders looked flat beside
+    // the drawer's)
+    val shadow = remember(polygon, sizePx) { icons.shadow(polygon, sizePx) }
     // The system launcher's own tones (iconloaderlib's themed_icon_color): softer than the theme's primary, which
     // Android 16 and later make more saturated (owner, 9 Dec 2026: too much for the eyes at high contrast)
     val tint = colorResource(if (isSystemInDarkTheme()) android.R.color.system_accent1_200 else android.R.color.system_accent1_700)
-    Box(Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+    Box(
+        Modifier
+            .size(size)
+            .drawBehind { drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) }
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
         Image(monochrome, contentDescription = null, colorFilter = ColorFilter.tint(tint), modifier = Modifier.matchParentSize())
     }
 }
