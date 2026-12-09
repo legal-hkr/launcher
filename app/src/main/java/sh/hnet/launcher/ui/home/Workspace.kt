@@ -74,10 +74,15 @@ import sh.hnet.launcher.apps.AppKey
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.layout.AppItem
 import sh.hnet.launcher.layout.FolderItem
+import sh.hnet.launcher.layout.Layout
+import sh.hnet.launcher.ui.components.folderSlot
+import sh.hnet.launcher.ui.components.FOLDER_PREVIEW
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.platform.LocalContext
 import sh.hnet.launcher.LauncherApplication
 import sh.hnet.launcher.layout.HomeModel
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import sh.hnet.launcher.layout.ShortcutItem
 import sh.hnet.launcher.widgets.Span
 import sh.hnet.launcher.layout.WidgetItem
@@ -432,9 +437,16 @@ private fun MergeHalo(id: Long, iconSize: Dp) {
 internal fun MergeHalo(active: Boolean, iconSize: Dp) {
     val scale by animateFloatAsState(if (active) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "merge")
     if (scale > 0f) {
+        // Larger than the icon by 40 % (the owner, 9 Dec 2026: it hid under the dragged icon), and taking no room of
+        // its own: the label under the icon stays where it is
+        val size = iconSize * HALO_SCALE
         Box(
             Modifier
-                .requiredSize(iconSize + 16.dp)
+                .layout { measurable, _ ->
+                    val side = size.roundToPx()
+                    val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(side, side))
+                    layout(0, 0) { placeable.place(-side / 2, -side / 2) }
+                }
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
@@ -444,6 +456,68 @@ internal fun MergeHalo(active: Boolean, iconSize: Dp) {
         )
     }
 }
+
+/**
+ * An app icon about to take another into a new folder (SPEC §8.1, the owner, 9 Dec 2026): it shrinks to its place
+ * in the folder's icon (the first of two) over the folder's background, its label fading; [active] while a drop here
+ * makes the folder. Its progress 0…1.
+ */
+@Composable
+internal fun foldingProgress(active: Boolean): Float {
+    val progress by animateFloatAsState(if (active) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "folding")
+    return progress
+}
+
+/** The folder's background growing behind an icon that becomes a folder ([progress] 0…1). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun FolderBackdrop(progress: Float, iconSize: Dp) {
+    if (progress <= 0f) return
+    Box(
+        Modifier
+            .size(iconSize)
+            .graphicsLayer {
+                val s = 0.6f + 0.4f * progress
+                scaleX = s
+                scaleY = s
+                alpha = progress
+            }
+            .clip(iconShapePolygon.toShape())
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    )
+}
+
+/** The icon's way into the first place of a folder of two at [progress]: smaller, and to the left of the middle. */
+internal fun GraphicsLayerScope.intoFolder(progress: Float, iconPx: Float, scale: Float = 1f) {
+    val slot = folderSlot(2, 0)
+    val s = scale * (1f + (FOLDER_PREVIEW - 1f) * progress)
+    scaleX = s
+    scaleY = s
+    translationX = (slot.x + FOLDER_PREVIEW / 2 - 0.5f) * iconPx * progress
+    translationY = (slot.y + FOLDER_PREVIEW / 2 - 0.5f) * iconPx * progress
+}
+
+/** The app a folder just dissolved into (its last app, left in its place): it unfolds from the folder's look. */
+val LocalUnfolding = compositionLocalOf<Long?> { null }
+
+/**
+ * The app left in a folder's place when it dissolved between [before] and [after] (one app left: dragged out,
+ * removed, uninstalled), or null.
+ */
+fun dissolvedInto(before: Layout?, after: Layout?): Long? {
+    if (before == null || after == null) return null
+    fun topLevel(layout: Layout): List<Item> = layout.dock + layout.grids.values.flatMap { grid -> grid.pages.flatMap { page -> page.items.map { it.item } } }
+    val now = topLevel(after)
+    val nowIds = now.map { it.id }.toSet()
+    for (folder in topLevel(before).filterIsInstance<FolderItem>()) {
+        if (folder.id in nowIds) continue
+        folder.items.firstOrNull { it.id in nowIds }?.let { return it.id }
+    }
+    return null
+}
+
+/** The folder's background under an icon taking another, against the icon. */
+private const val HALO_SCALE = 1.4f
 
 /** How many lines the labels on the pages take (Settings › Home screen, SPEC §4.3): 0 hidden, 1, or 2. */
 val LocalLabelLines = compositionLocalOf { 1 }
@@ -495,6 +569,9 @@ private fun HomeFolder(
     ) {
         Box(contentAlignment = Alignment.Center) {
             MergeHalo(folder.id, iconSize)
+            // An icon about to join: the previews make room for it
+            val drag = LocalDragController.current.state
+            val incoming = foldingProgress(drag.active && (drag.target as? DropTarget.Merge)?.let { it.target == folder.id && it.ready } == true)
             FolderIcon(
                 previews,
                 iconSize,
@@ -504,6 +581,7 @@ private fun HomeFolder(
                         scaleY = held.value
                     }
                     .onGloballyPositioned { bounds = it.boundsInWindow() },
+                incoming = incoming,
             )
         }
         if (labelWidth != null) {
@@ -566,17 +644,22 @@ private fun HomeIcon(item: AppItem, source: DragSource, page: Int?, entry: AppEn
             .semantics { contentDescription = entry.label },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val drag = LocalDragController.current.state
+        // The other way too: left alone by its folder (one app left), it unfolds from its place there to a full icon
+        val unfolding = LocalUnfolding.current == item.id
+        val unfold = remember(item.id) { Animatable(if (unfolding) 1f else 0f) }
+        val unfoldSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        LaunchedEffect(item.id) { if (unfold.value > 0f) unfold.animateTo(0f, unfoldSpec) }
+        val folding = maxOf(foldingProgress(drag.active && (drag.target as? DropTarget.Merge)?.let { it.target == item.id && it.ready } == true), unfold.value)
         Box(contentAlignment = Alignment.Center) {
-            MergeHalo(item.id, iconSize)
+            FolderBackdrop(folding, iconSize)
             AppIcon(
                 entry,
                 iconSize,
                 Modifier
-                    // Grows while held (SPEC §7.2 lift, the owner's wish of 9 Dec 2026)
-                    .graphicsLayer {
-                        scaleX = held.value
-                        scaleY = held.value
-                    }
+                    // Grows while held (SPEC §7.2 lift, the owner's wish of 9 Dec 2026); into a folder's place when another
+                    // icon is about to join it
+                    .graphicsLayer { intoFolder(folding, iconPx, held.value) }
                     .onGloballyPositioned { bounds = it.boundsInWindow() },
             )
         }
@@ -584,13 +667,13 @@ private fun HomeIcon(item: AppItem, source: DragSource, page: Int?, entry: AppEn
             Spacer(Modifier.height(LABEL_GAP))
             Text(
                 entry.label,
+                modifier = Modifier.width(labelWidth).graphicsLayer { alpha = 1f - folding },
                 style = text.style(MaterialTheme.typography.bodySmall, density),
                 // Always as many lines high as set: every icon of a row stands at the same height
                 maxLines = LocalLabelLines.current,
                 minLines = LocalLabelLines.current,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.width(labelWidth),
             )
         }
         AppMenu(

@@ -95,6 +95,9 @@ import sh.hnet.launcher.ui.components.FolderIcon
 import sh.hnet.launcher.ui.home.DropTarget
 import sh.hnet.launcher.ui.home.LocalDrawerTargets
 import sh.hnet.launcher.ui.home.MergeHalo
+import sh.hnet.launcher.ui.home.intoFolder
+import sh.hnet.launcher.ui.home.foldingProgress
+import sh.hnet.launcher.ui.home.FolderBackdrop
 import sh.hnet.launcher.layout.AppItem
 import sh.hnet.launcher.layout.FolderItem
 import androidx.compose.foundation.clickable
@@ -631,17 +634,16 @@ internal fun AppCell(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        val iconPx = with(LocalDensity.current) { iconSize.toPx() }
+        val folding = foldingProgress(merging)
         Box(contentAlignment = Alignment.Center) {
-            MergeHalo(merging, iconSize)
+            FolderBackdrop(folding, iconSize)
             AppIcon(
                 entry,
                 iconSize,
                 Modifier
-                    .graphicsLayer {
-                        // The fast scroller's letter and the growth while held
-                        scaleX = scale * held.value
-                        scaleY = scale * held.value
-                    }
+                    // The fast scroller's letter and the growth while held; into a folder's place when another joins it
+                    .graphicsLayer { intoFolder(folding, iconPx, scale * held.value) }
                     .onGloballyPositioned {
                         iconBounds = it.boundsInWindow()
                         if (mergeKey != null) targets.centers[mergeKey] = iconBounds.center
@@ -656,7 +658,7 @@ internal fun AppCell(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp).graphicsLayer { alpha = 1f - folding },
         )
         AppMenu(expanded = menu, entry = entry, shortcuts = shortcuts, bounds = iconBounds, onDismiss = { menu = false }, inSheet = true)
     }
@@ -722,6 +724,7 @@ private fun DrawerFolderCell(entry: DrawerEntry.Folder, iconSize: Dp, highlighte
                         bounds = it.boundsInWindow()
                         targets.centers[id] = bounds.center
                     },
+                incoming = foldingProgress(merging),
             )
         }
         Spacer(Modifier.height(6.dp))

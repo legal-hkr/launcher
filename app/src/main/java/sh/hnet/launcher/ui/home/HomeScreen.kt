@@ -123,6 +123,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import sh.hnet.launcher.LauncherApplication
+import sh.hnet.launcher.ui.components.folderSlot
+import sh.hnet.launcher.ui.components.FOLDER_PREVIEW
 import sh.hnet.launcher.ui.drawer.DefaultsCardView
 import sh.hnet.launcher.ui.drawer.DefaultsCard
 import sh.hnet.launcher.apps.Duplicates
@@ -205,6 +207,14 @@ fun HomeScreen(
     var folderBack by remember { mutableFloatStateOf(0f) }
     val folderGeometry = remember { FolderGeometry() }
     val folderSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    // A folder dissolved by the last change (its last app left in its place unfolds there); found as the screen
+    // composes the new layout, before that app's icon is made
+    val previousLayout = remember { arrayOfNulls<Layout>(1) }
+    val unfolding = remember(layout) {
+        val dissolved = dissolvedInto(previousLayout[0], layout)
+        previousLayout[0] = layout
+        dissolved
+    }
     val drawerTargets = remember { DrawerTargets() }
     val widgetFrame = remember { WidgetFrame() }
     fun openFolderAt(folder: FolderItem, bounds: Rect, docked: Boolean, drawerProfile: Profile? = null) {
@@ -722,8 +732,10 @@ fun HomeScreen(
             val key = dragged.entry?.key ?: return DropTarget.Sheet
             if (!dragged.listed && dragged.drawerFolder == null) return DropTarget.Sheet
             val previous = drag.target as? DropTarget.DrawerMerge
+            // As on the home screen: the dragged icon's middle on the other's
+            val held = finger - dragged.grab * drag.liftScale + Offset(geometry.iconPx, geometry.iconPx) * (drag.liftScale / 2f)
             val target = drawerTargets.at(
-                finger,
+                held,
                 radius = { geometry.iconPx * MERGE_RADIUS * (if (previous?.target == it) MERGE_HOLD else 1f) },
                 accept = { it != key && (it !is AppKey || it.profile == key.profile) },
             ) ?: return DropTarget.Sheet
@@ -735,6 +747,9 @@ fun HomeScreen(
         val merges = dragged.homeItem !is FolderItem && dragged.homeItem !is WidgetItem && dragged.homeItem !is ShortcutItem &&
             dragged.shortcut == null && dragged.newWidget == null
         val mergeRadius = geometry.iconPx * MERGE_RADIUS
+        // Folders are made by putting the dragged icon on another (the owner, 9 Dec 2026: aiming the finger made merging
+        // feel random): its middle as drawn, wherever the finger holds it
+        val iconMiddle = finger - dragged.grab * drag.liftScale + Offset(geometry.iconPx, geometry.iconPx) * (drag.liftScale / 2f)
         // A widget never goes into the dock
         if (!editing && dragged.homeItem !is WidgetItem && dragged.newWidget == null && geometry.dock.inflate(DOCK_SLACK_PX).contains(finger)) {
             val others = dockItems.filter { it.id != dragged.homeItem?.id }
@@ -751,7 +766,7 @@ fun HomeScreen(
                     val position = if (gap != null && index >= gap) index + 1 else index
                     val center = Offset(geometry.dock.left + slot * (position + 0.5f), geometry.dock.top + geometry.iconPx / 2)
                     val held = previous is DropTarget.Merge && previous.target == item.id
-                    if ((finger - center).getDistance() < mergeRadius * (if (held) MERGE_HOLD else 1f)) {
+                    if ((iconMiddle - center).getDistance() < mergeRadius * (if (held) MERGE_HOLD else 1f)) {
                         return if (held) previous else DropTarget.Merge(item.id, null, index, 0, false)
                     }
                 }
@@ -794,7 +809,7 @@ fun HomeScreen(
                 val center = Offset(area.left + cellWidth * (x + 0.5f), area.top + cellHeight * y + (cellHeight - content) / 2 + geometry.iconPx * scale / 2)
                 val previous = drag.target
                 val held = previous is DropTarget.Merge && previous.target == under.item.id
-                if ((finger - center).getDistance() < mergeRadius * scale * (if (held) MERGE_HOLD else 1f)) {
+                if ((iconMiddle - center).getDistance() < mergeRadius * scale * (if (held) MERGE_HOLD else 1f)) {
                     return if (held) previous else DropTarget.Merge(under.item.id, pager.currentPage, x, y, false)
                 }
             }
@@ -810,7 +825,11 @@ fun HomeScreen(
     val restingOn = (drag.target as? DropTarget.Cell)?.takeIf { it.landing == null }
     LaunchedEffect(restingOn) {
         val cell = restingOn ?: return@LaunchedEffect
-        delay(REST_MS)
+        // Over an icon a folder could be made with, the icon waits longer before making room: there is time to reach
+        // its middle (as Launcher3's reorder delay)
+        val occupant = gridFor(cell.page)?.pages?.getOrNull(cell.page)?.items?.firstOrNull { it.covers(cell.x, cell.y) && it.item.id != drag.drag?.homeItem?.id }
+        val mergeable = occupant != null && (occupant.item is AppItem || occupant.item is FolderItem) && drag.drag?.let { it.shortcut == null && it.newWidget == null && it.homeItem !is FolderItem && it.homeItem !is WidgetItem && it.homeItem !is ShortcutItem } == true
+        delay(if (mergeable) REORDER_MS else REST_MS)
         val pageGrid = gridFor(cell.page) ?: return@LaunchedEffect
         if (drag.target == cell) drag.target = cell.copy(landing = GridSolver.land(pageGrid, cell.page, drag.drag?.span?.x ?: 1, drag.drag?.span?.y ?: 1, cell.x, cell.y, drag.drag?.homeItem?.id))
     }
@@ -1006,12 +1025,18 @@ fun HomeScreen(
                     val index = layout?.dock?.filter { it.id != dragged.homeItem?.id }?.indexOfFirst { it.id == target.target } ?: -1
                     if (index >= 0) dockIcon(index, (layout?.dock?.count { it.id != dragged.homeItem?.id } ?: 1)) else null
                 }
+                // Its place in the folder's icon: the second of two, or the next of an existing folder's (none past four)
+                val targetItem = if (target.page != null) current(target.target)?.item else layout?.dock?.firstOrNull { it.id == target.target }
+                val count = ((targetItem as? FolderItem)?.items?.size ?: 1) + 1
                 val result = app.home.merge(dragged.homeItem, dragged.entry?.key, target.target, pager.currentPage)
                 if (result != null) {
                     showPageOnceApplied(result.first)
-                    // Into the folder: it flies there and shrinks to a preview's size; a new folder shows once it is in,
-                    // an existing one stays in view
-                    settle(to?.let { it + Offset(geometry.iconPx * 0.3f, geometry.iconPx * 0.3f) }, MERGED_SCALE, result.second.takeIf { result.third })
+                    // Into the folder: it flies to its preview's place and shrinks to a preview's size; the folder shows
+                    // at once (the icon taken already stands in its place)
+                    val scale = if (target.page != null) pageScale else 1f
+                    val slot = if (count <= 4) folderSlot(count, count - 1) else null
+                    val landing = if (slot != null) to?.let { it + Offset(slot.x, slot.y) * geometry.iconPx * scale } else null
+                    settle(landing, FOLDER_PREVIEW * scale, null)
                 } else {
                     back()
                 }
@@ -1142,7 +1167,7 @@ fun HomeScreen(
         ) {
             // SPEC §4.1, from the top: the status bar, 8 dp, the grid; from the bottom: the navigation bar, 12 dp, the
             // field, 24 dp, the dock, 24 dp, the page indicator, 16 dp
-            CompositionLocalProvider(LocalWallpaperText provides WallpaperText(darkText), LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalLabelLines provides shownLines, LocalWidgetFrame provides widgetFrame) {
+            CompositionLocalProvider(LocalWallpaperText provides WallpaperText(darkText), LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalLabelLines provides shownLines, LocalWidgetFrame provides widgetFrame, LocalUnfolding provides unfolding) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     Spacer(Modifier.height(8.dp))
                     if (grid != null) {
@@ -1429,7 +1454,7 @@ private const val WALLPAPER_GLIDE_MS = 600L
 private val FOLDER_BLUR = 16.dp
 
 /** How near an icon's middle (of its size) a drop makes a folder (LOGIKA §12.2), and the size it flies into it at. */
-private const val MERGE_RADIUS = 0.35f
+private const val MERGE_RADIUS = 0.5f
 private const val MERGED_SCALE = 0.4f
 
 /** Once on an icon's middle, the finger may go this much further before it leaves it. */
@@ -1454,6 +1479,9 @@ private const val EDGE_MS = 500L
 
 /** How long the finger rests on a cell before the others move out of the way (LOGIKA §11.5). */
 private const val REST_MS = 150L
+
+/** Over an icon a folder could be made with: how long before it moves out of the way. */
+private const val REORDER_MS = 500L
 
 /** The dock's capacity until it becomes a setting (SPEC §5.1, 2c). */
 

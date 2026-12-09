@@ -11,6 +11,8 @@ import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -25,6 +27,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+import kotlin.math.sin
+import kotlin.math.cos
+import kotlin.math.PI
+import androidx.compose.ui.unit.IntOffset
 import androidx.graphics.shapes.RoundedPolygon
 import sh.hnet.launcher.IconShape
 import sh.hnet.launcher.LauncherApplication
@@ -129,21 +137,47 @@ private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Mo
 private const val FOLDER_MARGIN = 0.13f
 private const val FOLDER_GAP = 0.05f
 
+/** A preview's side in a folder's icon, as a fraction of the icon. */
+const val FOLDER_PREVIEW = (1f - 2 * FOLDER_MARGIN - FOLDER_GAP) / 2
+
+/**
+ * Where preview [index] of [count] stands in a folder's icon, its top left as fractions of the icon (the owner,
+ * 9 Dec 2026: symmetric): two side by side in the middle, three as an equilateral triangle around the middle (one
+ * on top, two under it), four in a 2 × 2 grid.
+ */
+fun folderSlot(count: Int, index: Int): Offset {
+    val near = FOLDER_MARGIN
+    val far = FOLDER_MARGIN + FOLDER_PREVIEW + FOLDER_GAP
+    val middle = (1f - FOLDER_PREVIEW) / 2
+    return when (count.coerceIn(1, 4)) {
+        1 -> Offset(middle, middle)
+        2 -> Offset(if (index == 0) near else far, middle)
+        // An equilateral triangle around the middle (the owner, 9 Dec 2026): its corners as far from the middle as
+        // each other, the sides just wide enough for two previews and the gap
+        3 -> {
+            val reach = (FOLDER_PREVIEW + FOLDER_GAP) / sqrt(3f)
+            // Read as the others: the top first, then the left, then the right
+            val angle = floatArrayOf(-90f, 150f, 30f)[index.coerceIn(0, 2)] * PI.toFloat() / 180f
+            Offset(0.5f + reach * cos(angle) - FOLDER_PREVIEW / 2, 0.5f + reach * sin(angle) - FOLDER_PREVIEW / 2)
+        }
+        else -> Offset(if (index % 2 == 0) near else far, if (index < 2) near else far)
+    }
+}
+
 /**
  * A folder's icon (SPEC §8.2): the launcher's shape in `surfaceContainerHigh` over the icons' shadow, with up to four
  * of its apps as previews in a 2 × 2 grid, in the folder's order. Opaque, so it reads on any wallpaper.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun FolderIcon(previews: List<AppEntry>, size: Dp, modifier: Modifier = Modifier) {
+fun FolderIcon(previews: List<AppEntry>, size: Dp, modifier: Modifier = Modifier, incoming: Float = 0f) {
     val icons = iconCache()
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
     val polygon = iconShapePolygon
     val shape = polygon.toShape()
     val shadow = remember(polygon, sizePx) { icons.shadow(polygon, sizePx) }
-    val margin = size * FOLDER_MARGIN
-    val gap = size * FOLDER_GAP
-    val preview = (size - margin * 2 - gap) / 2
+    val preview = size * FOLDER_PREVIEW
+    val shown = previews.take(4)
     Box(
         modifier
             .size(size)
@@ -151,12 +185,26 @@ fun FolderIcon(previews: List<AppEntry>, size: Dp, modifier: Modifier = Modifier
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        previews.take(4).forEachIndexed { index, entry ->
-            AppIcon(
-                entry,
-                preview,
-                Modifier.offset(margin + (preview + gap) * (index % 2), margin + (preview + gap) * (index / 2)),
-            )
+        // An icon about to join ([incoming] 0…1): the previews make room, moving to their places among one more; one
+        // gone or added, they glide to their places among the rest
+        val sizePx = with(LocalDensity.current) { size.toPx() }
+        val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        shown.forEachIndexed { index, entry ->
+            key(entry.key) {
+                val place = folderSlot(shown.size, index)
+                val fromX by animateFloatAsState(place.x, spec, label = "previewX")
+                val fromY by animateFloatAsState(place.y, spec, label = "previewY")
+                val to = if (shown.size < 4) folderSlot(shown.size + 1, index) else place
+                AppIcon(
+                    entry,
+                    preview,
+                    Modifier.offset {
+                        val x = fromX + (to.x - fromX) * incoming
+                        val y = fromY + (to.y - fromY) * incoming
+                        IntOffset((x * sizePx).roundToInt(), (y * sizePx).roundToInt())
+                    },
+                )
+            }
         }
     }
 }

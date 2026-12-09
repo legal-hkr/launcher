@@ -387,7 +387,11 @@ private fun LiftedIcon(state: DragState, drag: Drag, iconSize: Dp) {
     val scale = remember { Animatable(drag.startScale) }
     // Over a target it shrinks to 50 dp (a widget by its width); lifted, an icon grows more than a widget
     val width = drag.snapshot?.width?.toFloat() ?: iconPx
-    val target = if (overButton) with(LocalDensity.current) { 50.dp.toPx() } / width else if (drag.snapshot != null) WIDGET_LIFTED * state.pageScale else LIFTED
+    val target = when {
+        overButton -> with(LocalDensity.current) { 50.dp.toPx() } / width
+        drag.snapshot != null -> WIDGET_LIFTED * state.pageScale
+        else -> LIFTED
+    }
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     LaunchedEffect(target) { scale.animateTo(target, spec) }
     Box(
