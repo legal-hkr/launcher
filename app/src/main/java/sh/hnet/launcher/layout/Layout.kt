@@ -28,12 +28,25 @@ data class Layout(
     val dock: List<Item> = emptyList(),
     /** The drawer's folders, per profile (SPEC §6.7). */
     val drawerFolders: Map<Profile, List<FolderItem>> = emptyMap(),
+    /** Hidden apps (SPEC §13), package + profile, with what their hiding took off the home screen. */
+    val hidden: List<HiddenApp> = emptyList(),
 ) {
     companion object {
         const val FORMAT_VERSION = 1
         const val COMPACT = "compact"
     }
 }
+
+/**
+ * A hidden app (SPEC §13, LOGIKA §17): [packageName] in [profile], and its icons and pinned shortcuts the hiding took
+ * off the pages and the dock ([taken]), so Show can put them back where they were when the place is free.
+ */
+@Serializable
+data class HiddenApp(val packageName: String, val profile: Profile, val taken: List<TakenItem> = emptyList())
+
+/** An item hiding took away: on [page] at [x], [y]; a negative page for the dock or a folder (no place to go back to). */
+@Serializable
+data class TakenItem(val item: Item, val page: Int, val x: Int, val y: Int)
 
 /** A grid of [columns] × [rows] cells and its pages, the first one the default page. */
 @Serializable

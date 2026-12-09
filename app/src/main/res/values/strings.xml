@@ -178,4 +178,22 @@
     <string name="label_pin_shortcut">%1$s, shortcut</string>
     <string name="button_add">Add</string>
     <string name="menu_widgets_app">Widgets</string>
+    <string name="menu_hide">Hide</string>
+    <string name="button_hide">Hide</string>
+    <string name="msg_hidden">Hidden: %1$s (Settings › Hidden apps)</string>
+    <string name="title_hide_default">Hide %1$s?</string>
+    <string name="desc_hide_default_phone">It’s the default calling app. No calling icon will be left on the home screen or in the app drawer. The app keeps working.</string>
+    <string name="desc_hide_default_sms">It’s the default SMS app. No messaging icon will be left on the home screen or in the app drawer. The app keeps working.</string>
+    <string name="title_group_privacy">Privacy</string>
+    <string name="title_hidden_apps">Hidden apps</string>
+    <string name="desc_hidden_apps">Hidden apps work as usual: they send notifications and open links. They aren’t on the home screen, in the app drawer or in search.</string>
+    <string name="button_hide_app">Hide an app</string>
+    <string name="title_hide_app">Hide an app</string>
+    <string name="msg_no_hidden_apps">Hidden apps appear here.</string>
+    <string name="label_system_app">System</string>
+    <string name="hint_search_apps_to_hide">Search apps</string>
+    <plurals name="plural_apps">
+        <item quantity="one">%d app</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
 </resources>

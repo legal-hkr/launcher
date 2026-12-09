@@ -117,7 +117,9 @@ class HomeModel(
         val current = _layout.value ?: return
         val grid = LayoutOps.grid(current) ?: return
         if (grid.columns == columns && grid.rows == rows) return
-        set(current.copy(grids = current.grids + (Layout.COMPACT to LayoutOps.resize(grid, columns, rows))))
+        // Hidden apps' remembered cells mean nothing in the new grid (they are in the drawer; shortcuts go to free cells)
+        val hidden = current.hidden.map { app -> app.copy(taken = app.taken.map { if (it.page >= 0) it.copy(page = -1) else it }) }
+        set(current.copy(grids = current.grids + (Layout.COMPACT to LayoutOps.resize(grid, columns, rows)), hidden = hidden))
     }
 
     /**
@@ -132,8 +134,13 @@ class HomeModel(
             // or a drawer folder change while the default apps were asked are kept, not overwritten)
             val current = _layout.value ?: return@launch
             val grid = LayoutOps.grid(current) ?: return@launch
-            val fresh = startingFrom(defaults, apps.apps.value.of(Profile.MAIN), grid.columns, grid.rows, current.nextId)
-            set(fresh.copy(drawerFolders = current.drawerFolders))
+            // Hidden apps stay hidden (SPEC §15.2 resets only the pages and the dock) and out of the starting layout; their
+            // shortcuts stay theirs, without places
+            val hiddenKeys = current.hidden.map { it.packageName to it.profile }.toSet()
+            val visible = apps.apps.value.of(Profile.MAIN).filter { (it.key.packageName to it.key.profile) !in hiddenKeys }
+            val fresh = startingFrom(defaults, visible, grid.columns, grid.rows, current.nextId)
+            val hidden = current.hidden.map { app -> app.copy(taken = app.taken.filter { it.item is ShortcutItem }.map { it.copy(page = -1) }) }
+            set(fresh.copy(drawerFolders = current.drawerFolders, hidden = hidden))
             // The widgets went with the pages (SPEC §15.2): their ids too
             LayoutOps.widgets(current).mapNotNull { it.appWidgetId }.forEach(widgets::delete)
         }
@@ -301,6 +308,39 @@ class HomeModel(
         return Triple(id, appWidgetId, cell.page)
     }
 
+    /**
+     * [packageName] in [profile] hidden (SPEC §13.2); the layout before and after, for Undo ([undoHide]). The app's
+     * recents go too.
+     */
+    fun hide(packageName: String, profile: Profile): Pair<Layout, Layout>? {
+        val current = _layout.value ?: return null
+        val after = LayoutOps.hide(current, packageName, profile)
+        if (after === current) return null
+        set(after)
+        return current to after
+    }
+
+    /** Undo of a hiding: the layout as it was when nothing changed since, else Show. */
+    fun undoHide(change: Pair<Layout, Layout>, packageName: String, profile: Profile) {
+        if (_layout.value === change.second) set(change.first) else show(packageName, profile)
+    }
+
+    /**
+     * Settings › Hidden apps › Show (SPEC §13.3). What comes back must still be there: icons of activities gone, and
+     * shortcuts the app removed meanwhile (once the system's pins are known), don't.
+     */
+    fun show(packageName: String, profile: Profile) {
+        val current = _layout.value ?: return
+        val entry = current.hidden.firstOrNull { it.packageName == packageName && it.profile == profile } ?: return
+        val pinnedKnown = pinsKnown
+        val kept = entry.copy(taken = entry.taken.filter { taken -> (taken.item as? ShortcutItem)?.let { !pinnedKnown || it.shortcut in _pinned.value } ?: true })
+        val shown = LayoutOps.show(current.copy(hidden = current.hidden - entry + kept), packageName, profile)
+        set(withoutMissingActivities(shown, packageName))
+    }
+
+    /** Whether the system's pinned shortcuts were read at least once. */
+    private var pinsKnown = false
+
     /** Widget [id] resized to [x], [y], [w] × [h] cells (SPEC §11.5); nothing when the cells aren't free. */
     fun resizeWidget(id: Long, x: Int, y: Int, w: Int, h: Int) {
         _layout.value?.let { set(LayoutOps.resizePlaced(it, id, x, y, w, h)) }
@@ -381,8 +421,15 @@ class HomeModel(
         if (item is AppItem && apps.apps.value.find(item.app) == null) return
         // A widget whose app went meanwhile would only show its failed frame
         if (item is WidgetItem && item.appWidgetId?.let(widgets::info) == null) return
-        // A folder whose apps were uninstalled meanwhile comes back without them (dissolved when one is left)
-        _layout.value?.let { set(withoutMissingActivities(LayoutOps.undo(it, removed), null)) }
+        // A folder whose apps were uninstalled meanwhile comes back without them (dissolved when one is left); nothing of
+        // an app hidden meanwhile comes back
+        _layout.value?.let { current ->
+            val restored = withoutMissingActivities(LayoutOps.undo(current, removed), null)
+            val hidden = current.hidden.map { it.packageName to it.profile }.toSet()
+            set(LayoutOps.removeWhere(restored) { item ->
+                (item is AppItem && (item.app.packageName to item.app.profile) in hidden) || (item is ShortcutItem && (item.shortcut.packageName to item.shortcut.profile) in hidden)
+            })
+        }
     }
 
     private fun set(layout: Layout) {
@@ -442,6 +489,8 @@ class HomeModel(
         }
         layout.dock.forEach(::collect)
         layout.grids.values.forEach { grid -> grid.pages.forEach { page -> page.items.forEach { collect(it.item) } } }
+        // A hidden app's pinned shortcuts stay pinned: Show puts them back
+        layout.hidden.forEach { hidden -> hidden.taken.forEach { collect(it.item) } }
         return (keys + held.keys).groupBy({ it.packageName to it.profile }, { it.id }).mapValues { it.value.toSet() }
     }
 
@@ -469,6 +518,7 @@ class HomeModel(
             return
         }
         _pinned.value = found
+        pinsKnown = true
         // Beside a layout that was read, once: the system learns that pins the home screen doesn't hold go (in the
         // profiles that answered; the others keep what they have)
         if (compareWithSystem) {
@@ -479,7 +529,14 @@ class HomeModel(
         }
         val current = _layout.value ?: return
         val gone = LayoutOps.removeWhere(current) { it is ShortcutItem && it.shortcut.profile in pins.answered && it.shortcut !in found && it.shortcut !in held && it.shortcut !in requested }
-        if (gone != current) set(gone)
+        // A hidden app's shortcuts too, kept for Show
+        val pruned = gone.copy(hidden = gone.hidden.map { app ->
+            app.copy(taken = app.taken.filter { taken ->
+                val shortcut = (taken.item as? ShortcutItem)?.shortcut
+                shortcut == null || shortcut.profile !in pins.answered || shortcut in found || shortcut in requested
+            })
+        })
+        if (pruned != current) set(pruned)
     }
 
     /** The home screen's cells in dp and the grid, as last laid out (widget sizes outside the home screen, SPEC §11.7). */
@@ -533,6 +590,15 @@ class HomeModel(
      */
     fun addShortcut(entry: ShortcutEntry): Int? {
         val current = _layout.value?.takeIf { it.grids[Layout.COMPACT] != null } ?: return null
+        // A hidden app asking (opened from Settings › Hidden apps): its shortcut is kept with it, for Show
+        if (LayoutOps.isHidden(current, entry.key.packageName, entry.key.profile)) {
+            val (counted, id) = LayoutOps.newId(current)
+            val item = ShortcutItem(id, entry.key, entry.shortLabel.ifEmpty { entry.longLabel })
+            shortcutAdditions++
+            _pinned.value += entry.key to entry
+            set(counted.copy(hidden = counted.hidden.map { if (it.packageName == entry.key.packageName && it.profile == entry.key.profile) it.copy(taken = it.taken + TakenItem(item, -1, 0, 0)) else it }))
+            return null
+        }
         val (counted, id) = LayoutOps.newId(current)
         val (layout, cell) = LayoutOps.addToFirstFree(counted, ShortcutItem(id, entry.key, entry.shortLabel.ifEmpty { entry.longLabel }))
         shortcutAdditions++
@@ -554,6 +620,8 @@ class HomeModel(
                 if (event.profile == Profile.PRIVATE || !preferences.newAppsOnHome.first()) return
                 // Read after the suspension: a change made meanwhile is kept
                 val current = _layout.value ?: return
+                // A hidden app installed again stays hidden (SPEC §13.1)
+                if (LayoutOps.isHidden(current, event.packageName, event.profile)) return
                 var layout = current
                 for (entry in apps.apps.value.of(event.profile).filter { it.key.packageName == event.packageName }) {
                     if (LayoutOps.containsApp(layout, entry.key)) continue

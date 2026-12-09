@@ -59,6 +59,8 @@ class AppActions(
     /** Whether the app has widgets, and its menu's Widgets: the picker with only its widgets (SPEC §10.1). */
     val hasWidgets: suspend (AppEntry) -> Boolean,
     val openWidgets: (AppEntry) -> Unit,
+    /** Hide (SPEC §13.2): the whole app off the home screen, the drawer and search, with Undo. */
+    val hide: (AppEntry) -> Unit,
 )
 
 val LocalAppActions = staticCompositionLocalOf<AppActions> { error("No AppActions provided") }
@@ -142,8 +144,8 @@ fun AppMenu(
                         )
                     }
                     1 -> {
-                        // Widgets (when it has any), App info, then Remove or Add to home screen
-                        val count = if (widgets) 3 else 2
+                        // Widgets (when it has any), App info, Hide, then Remove or Add to home screen
+                        val count = if (widgets) 4 else 3
                         val first = if (widgets) 1 else 0
                         if (widgets) {
                             DropdownMenuItem(
@@ -165,11 +167,20 @@ fun AppMenu(
                                 actions.appInfo(entry, bounds)
                             },
                         )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.menu_hide), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_visibility_off), contentDescription = null, modifier = Modifier.size(24.dp)) },
+                            shape = MenuDefaults.itemShape(first + 1, count).shape,
+                            onClick = {
+                                onDismiss()
+                                actions.hide(entry)
+                            },
+                        )
                         if (onRemove != null) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.menu_remove), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.size(24.dp)) },
-                                shape = MenuDefaults.itemShape(first + 1, count).shape,
+                                shape = MenuDefaults.itemShape(first + 2, count).shape,
                                 onClick = {
                                     onDismiss()
                                     onRemove()
@@ -179,7 +190,7 @@ fun AppMenu(
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.menu_add_to_home), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_add_to_home_screen), contentDescription = null, modifier = Modifier.size(24.dp)) },
-                                shape = MenuDefaults.itemShape(first + 1, count).shape,
+                                shape = MenuDefaults.itemShape(first + 2, count).shape,
                                 onClick = {
                                     onDismiss()
                                     actions.addToHome(entry)

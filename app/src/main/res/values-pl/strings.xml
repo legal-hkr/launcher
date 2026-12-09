@@ -175,4 +175,24 @@
     <string name="label_pin_shortcut">%1$s, skrót</string>
     <string name="button_add">Dodaj</string>
     <string name="menu_widgets_app">Widżety</string>
+    <string name="menu_hide">Ukryj</string>
+    <string name="button_hide">Ukryj</string>
+    <string name="msg_hidden">Ukryto: %1$s (Ustawienia › Ukryte aplikacje)</string>
+    <string name="title_hide_default">Ukryć aplikację %1$s?</string>
+    <string name="desc_hide_default_phone">To domyślna aplikacja do połączeń. Na ekranie głównym i w szufladzie nie zostanie żadna ikona do dzwonienia. Aplikacja będzie działać dalej.</string>
+    <string name="desc_hide_default_sms">To domyślna aplikacja do SMS-ów. Na ekranie głównym i w szufladzie nie zostanie żadna ikona wiadomości. Aplikacja będzie działać dalej.</string>
+    <string name="title_group_privacy">Prywatność</string>
+    <string name="title_hidden_apps">Ukryte aplikacje</string>
+    <string name="desc_hidden_apps">Ukryte aplikacje działają normalnie: przysyłają powiadomienia i otwierają linki. Nie ma ich na ekranie głównym, w szufladzie ani w wyszukiwaniu.</string>
+    <string name="button_hide_app">Ukryj aplikację</string>
+    <string name="title_hide_app">Ukryj aplikację</string>
+    <string name="msg_no_hidden_apps">Ukryte aplikacje pojawią się tutaj.</string>
+    <string name="label_system_app">Systemowa</string>
+    <string name="hint_search_apps_to_hide">Szukaj aplikacji</string>
+    <plurals name="plural_apps">
+        <item quantity="one">%d aplikacja</item>
+        <item quantity="few">%d aplikacje</item>
+        <item quantity="many">%d aplikacji</item>
+        <item quantity="other">%d aplikacji</item>
+    </plurals>
 </resources>

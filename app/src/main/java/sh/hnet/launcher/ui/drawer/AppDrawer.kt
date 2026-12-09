@@ -247,7 +247,7 @@ fun AppDrawer(
             onWeb(first)
         } else {
             // Results of an earlier query (the debounce, the first load of the shortcuts) never decide: the apps are ranked now
-            val apps = found?.takeIf { it.query == text && it.profiles == searched }?.apps ?: SearchMatch.rank(sorted, text) { listOf(it.searchLabel) }
+            val apps = found?.takeIf { it.query == text && it.profiles == searched }?.apps?.filter { it.key in byKey } ?: SearchMatch.rank(sorted, text) { listOf(it.searchLabel) }
             apps.firstOrNull()?.let { onOpen(it, Rect.Zero, true) }
         }
     }
@@ -337,7 +337,15 @@ fun AppDrawer(
                 }
                 Spacer(Modifier.height(8.dp))
                 Box(Modifier.weight(1f)) {
-                    val results = found
+                    // Only what is listed now (an app hidden from a result's menu goes at once, before the next search)
+                    val results = found?.let { result ->
+                        SearchFound(
+                            result.query,
+                            result.profiles,
+                            result.apps.filter { it.key in byKey },
+                            result.shortcuts.filter { shortcut -> byKey.values.any { it.key.packageName == shortcut.key.packageName && it.key.profile == shortcut.key.profile } },
+                        )
+                    }
                     val workList = mode == SheetMode.DRAWER && profile == Profile.WORK
                     when {
                         // A paused work profile: the family's empty state and Resume (SPEC §6.5)

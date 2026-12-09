@@ -122,6 +122,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import sh.hnet.launcher.LauncherApplication
+import sh.hnet.launcher.ui.hidden.rememberHideApp
 import sh.hnet.launcher.layout.ShortcutItem
 import sh.hnet.launcher.widgets.Span
 import android.appwidget.AppWidgetProviderInfo
@@ -455,6 +456,11 @@ fun HomeScreen(
     val folderRemovedText = stringResource(R.string.msg_folder_removed)
     val folderRemovedUnnamed = stringResource(R.string.msg_folder_removed_unnamed)
     val widgetRemovedText = stringResource(R.string.msg_widget_removed)
+    // Hiding an app (SPEC §13): its icons, shortcuts and search results go; the drawer and search skip it
+    val hideApp = rememberHideApp(snackbars)
+    val hideAppNow by rememberUpdatedState(hideApp)
+    val hiddenApps = remember(layout) { layout?.hidden?.map { it.packageName to it.profile }?.toSet().orEmpty() }
+    val hiddenAppsNow by rememberUpdatedState(hiddenApps)
     val removedFromHome: (Long, String) -> Unit = { id, label ->
         app.home.remove(id)?.let { removed ->
             // A folder's own message: its apps stay in the drawer (SPEC §8.2); a widget's (SPEC §11.6)
@@ -607,6 +613,7 @@ fun HomeScreen(
             addToHome = { entry -> addedToHomeNow(entry) },
             removeFromHome = { id, label -> removedFromHomeNow(id, label) },
             hasWidgets = { entry -> withContext(Dispatchers.IO) { app.widgets.hasWidgets(entry.key.packageName, entry.user) } },
+            hide = { entry -> hideAppNow(entry) },
             openWidgets = { entry ->
                 // Over the home screen, where the widget goes
                 drawer.close()
@@ -1157,8 +1164,12 @@ fun HomeScreen(
 
         // The sheet stays while an app dragged from it is still held: the gesture lives in its cell
         if (drawer.isOpen || drag.drag?.let { it.source == DragSource.DRAWER || it.inSheet } == true) {
-            val recent = remember(recentKeys, appList, recentEnabled) {
-                if (recentEnabled) recentKeys.mapNotNull { appList.find(it) }.filter { it.key.profile != Profile.PRIVATE } else emptyList()
+            // Private Space comes with stage 5, as a tile of its own; hidden apps never show (SPEC §13.1)
+            val drawerApps = remember(appList, hiddenApps) {
+                (appList.apps - Profile.PRIVATE).mapValues { (_, list) -> list.filter { (it.key.packageName to it.key.profile) !in hiddenApps } }
+            }
+            val recent = remember(recentKeys, appList, recentEnabled, hiddenApps) {
+                if (recentEnabled) recentKeys.mapNotNull { appList.find(it) }.filter { it.key.profile != Profile.PRIVATE && (it.key.packageName to it.key.profile) !in hiddenApps } else emptyList()
             }
             // surfaceContainerHigh (the owner, 9 Dec 2026: surface was too dark in the dark theme, a little light in the light one)
             val sheetColor = MaterialTheme.colorScheme.surfaceContainerHigh.let { if (blur) it.copy(alpha = DRAWER_OPACITY) else it }
@@ -1184,7 +1195,7 @@ fun HomeScreen(
                         columns = columns,
                         query = query,
                         // Private Space comes with stage 5, as a tile of its own
-                        apps = appList.apps - Profile.PRIVATE,
+                        apps = drawerApps,
                         // Under a drawer folder's panel the sheet blurs as the home screen does under a folder
                         modifier = Modifier.graphicsLayer {
                             val radius = if (blur && openFolder?.drawer != null) folderProgress.value.coerceIn(0f, 1f) * folderBlurPx else 0f
@@ -1196,7 +1207,7 @@ fun HomeScreen(
                         browser = browser,
                         engine = engine,
                         shortcutsChanged = shortcutsChanged,
-                        loadShortcuts = { app.apps.shortcuts(it) },
+                        loadShortcuts = { profiles -> app.apps.shortcuts(profiles).filter { (it.key.packageName to it.key.profile) !in hiddenAppsNow } },
                         flingPx = flingPx,
                         onOpen = openApp,
                         onOpenShortcut = openShortcut,

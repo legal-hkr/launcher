@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -28,7 +29,7 @@ import sh.hnet.launcher.ui.components.SettingsPage
  * (Reset) and About on its own.
  */
 @Composable
-fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome: () -> Unit, onOpenIcons: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
+fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome: () -> Unit, onOpenIcons: () -> Unit, onOpenHidden: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as LauncherApplication
     val version = BuildConfig.VERSION_NAME.removePrefix("v")
@@ -43,6 +44,7 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome:
     val askRole = rememberHomeRoleAsk { home = HomeRole.isHeld(context) }
     val recent by app.preferences.recentEnabled.collectAsStateWithLifecycle(true)
     val layout by app.home.layout.collectAsStateWithLifecycle()
+    val appList by app.apps.apps.collectAsStateWithLifecycle()
     val grid = layout?.let { LayoutOps.grid(it) }
     val searchField by app.preferences.searchField.collectAsStateWithLifecycle(true)
     SettingsPage(title = stringResource(R.string.title_settings), onBack = onBack) {
@@ -62,6 +64,13 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome:
             }
             row { shapes ->
                 SettingsNavigationRow(shapes, R.drawable.ic_apps, stringResource(R.string.title_app_drawer), if (recent) stringResource(R.string.title_recent) else null, onClick = onOpenDrawer)
+            }
+        }
+        SettingsGroup(stringResource(R.string.title_group_privacy)) {
+            row { shapes ->
+                // As the list counts them: installed apps (an entry of an app not installed waits for it)
+                val count = layout?.hidden?.count { hidden -> appList.apps[hidden.profile].orEmpty().any { it.key.packageName == hidden.packageName } } ?: 0
+                SettingsNavigationRow(shapes, R.drawable.ic_visibility_off, stringResource(R.string.title_hidden_apps), pluralStringResource(R.plurals.plural_apps, count, count), onClick = onOpenHidden)
             }
         }
         SettingsGroup(stringResource(R.string.title_settings_group_app)) {

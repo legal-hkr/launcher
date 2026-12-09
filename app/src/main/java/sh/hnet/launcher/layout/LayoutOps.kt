@@ -180,8 +180,8 @@ object LayoutOps {
         }
         if (!found) return Dropped(layout) { it }
         val grid = grid(merged, size) ?: return Dropped(merged) { it }
-        val (kept, pageAfter) = dropEmptyPagesMapped(grid)
-        return Dropped(withGrid(merged, size, kept), pageAfter)
+        val (kept, pageAfter, indices) = dropEmptyPagesMapped(grid)
+        return Dropped(withGrid(merged, size, kept).hiddenPagesAfter(indices), pageAfter)
     }
 
     /** The folder [id] named [name] (SPEC §8.4; empty allowed). */
@@ -302,8 +302,8 @@ object LayoutOps {
         while (pages.size <= page) pages += Page()
         val moved = pages[page].items.map { placed -> moves[placed.item.id]?.let { placed.copy(x = it.x, y = it.y) } ?: placed }
         pages[page] = Page(moved + Placed(item, landing.cell.x, landing.cell.y, spanX, spanY))
-        val (kept, pageAfter) = dropEmptyPagesMapped(grid.copy(pages = pages))
-        return Dropped(withGrid(base, size, kept), pageAfter)
+        val (kept, pageAfter, indices) = dropEmptyPagesMapped(grid.copy(pages = pages))
+        return Dropped(withGrid(base, size, kept).hiddenPagesAfter(indices), pageAfter)
     }
 
     /** A dragged [item] put in the dock before [index] (counted without the item itself when it comes from the dock), taken from where it was. */
@@ -311,15 +311,22 @@ object LayoutOps {
         val base = from?.let { remove(layout, it, size).first } ?: layout
         val dock = base.dock.toMutableList().apply { add(index.coerceIn(0, this.size), item) }
         val grid = grid(base, size) ?: return Dropped(base.copy(dock = dock)) { it }
-        val (kept, pageAfter) = dropEmptyPagesMapped(grid)
-        return Dropped(withGrid(base, size, kept).copy(dock = dock), pageAfter)
+        val (kept, pageAfter, indices) = dropEmptyPagesMapped(grid)
+        return Dropped(withGrid(base, size, kept).copy(dock = dock).hiddenPagesAfter(indices), pageAfter)
     }
 
     /** [dropEmptyPages], and where each page index went (a removed page maps to the kept one before it). */
-    private fun dropEmptyPagesMapped(grid: Grid): Pair<Grid, (Int) -> Int> {
+    private fun dropEmptyPagesMapped(grid: Grid): Triple<Grid, (Int) -> Int, List<Int>> {
         val kept = grid.pages.indices.filter { it == 0 || grid.pages[it].items.isNotEmpty() }
-        return grid.copy(pages = kept.map { grid.pages[it] }) to { old -> (kept.count { it <= old } - 1).coerceAtLeast(0) }
+        return Triple(grid.copy(pages = kept.map { grid.pages[it] }), { old -> (kept.count { it <= old } - 1).coerceAtLeast(0) }, kept)
     }
+
+    /** Hidden apps' remembered pages after only the pages [kept] (old indices, in order) stayed: a page gone, no place. */
+    private fun Layout.hiddenPagesAfter(kept: List<Int>): Layout =
+        if (hidden.isEmpty()) this else copy(hidden = hidden.map { app -> app.copy(taken = app.taken.map { if (it.page < 0) it else it.copy(page = kept.indexOf(it.page)) }) })
+
+    /** Where hiding took an app icon out of the dock (its index in [TakenItem.x]). */
+    const val TAKEN_FROM_DOCK = -2
 
     // The drawer's folders (SPEC §6.7): per profile, independent of the home screen, apps only; an app is in at most
     // one, and a folder left with one app goes (the app is loose in the drawer again)
@@ -380,6 +387,77 @@ object LayoutOps {
      * whatever the grid, as many as the widest grid's row (6 columns), so changing columns never takes dock icons away.
      */
     const val DOCK_CAPACITY = 6
+
+    // Hiding (SPEC §13, LOGIKA §17): the whole app, package + profile – its icons and pinned shortcuts leave the pages,
+    // the dock and the folders (the drawer's too); the app keeps working
+
+    fun isHidden(layout: Layout, packageName: String, profile: Profile): Boolean =
+        layout.hidden.any { it.packageName == packageName && it.profile == profile }
+
+    private fun Item.of(packageName: String, profile: Profile): Boolean = when (this) {
+        is AppItem -> app.packageName == packageName && app.profile == profile
+        is ShortcutItem -> shortcut.packageName == packageName && shortcut.profile == profile
+        else -> false
+    }
+
+    /** [packageName] in [profile] hidden: its icons and shortcuts go; where they stood on the pages is kept. */
+    fun hide(layout: Layout, packageName: String, profile: Profile, size: String = Layout.COMPACT): Layout {
+        if (isHidden(layout, packageName, profile)) return layout
+        val taken = mutableListOf<TakenItem>()
+        grid(layout, size)?.pages?.forEachIndexed { index, page ->
+            page.items.filter { it.item.of(packageName, profile) }.forEach { taken += TakenItem(it.item, index, it.x, it.y) }
+        }
+        // In the dock or a folder: no place of its own to go back to (a pinned shortcut is kept to be put back somewhere)
+        fun collect(item: Item) {
+            when {
+                item is FolderItem -> item.items.forEach(::collect)
+                item is ShortcutItem && item.of(packageName, profile) -> taken += TakenItem(item, -1, 0, 0)
+            }
+        }
+        layout.dock.forEachIndexed { index, item ->
+            when {
+                item is AppItem && item.of(packageName, profile) -> taken += TakenItem(item, TAKEN_FROM_DOCK, index, 0)
+                else -> collect(item)
+            }
+        }
+        grid(layout, size)?.pages?.forEach { page -> page.items.forEach { if (it.item is FolderItem) collect(it.item) } }
+        val without = removeWhere(layout) { it.of(packageName, profile) }
+        // The drawer's folders let go of it too (a folder left with one app goes)
+        val drawer = without.drawerFolders[profile]?.let { folders ->
+            folders.map { folder -> folder.copy(items = folder.items.filterNot { it.of(packageName, profile) }) }.filter { it.items.size >= 2 }
+        }
+        val cleaned = if (drawer == null) without else without.copy(drawerFolders = if (drawer.isEmpty()) without.drawerFolders - profile else without.drawerFolders + (profile to drawer))
+        return cleaned.copy(hidden = cleaned.hidden + HiddenApp(packageName, profile, taken))
+    }
+
+    /**
+     * [packageName] in [profile] shown again (SPEC §13.3 Show): in the drawer always; what hiding took off the pages
+     * back in its cell when that is free, and its pinned shortcuts that had no free cell in the first free one.
+     */
+    fun show(layout: Layout, packageName: String, profile: Profile, size: String = Layout.COMPACT): Layout {
+        val entry = layout.hidden.firstOrNull { it.packageName == packageName && it.profile == profile } ?: return layout
+        var out = layout.copy(hidden = layout.hidden - entry)
+        for (taken in entry.taken) {
+            if (taken.page == TAKEN_FROM_DOCK) {
+                // Back in the dock at its place, while it has room
+                if (out.dock.size < DOCK_CAPACITY) out = out.copy(dock = out.dock.toMutableList().apply { add(taken.x.coerceIn(0, out.dock.size), taken.item) })
+                continue
+            }
+            val grid = grid(out, size) ?: break
+            val free = taken.page in grid.pages.indices && fits(occupancy(grid, taken.page), taken.x, taken.y, 1, 1)
+            out = when {
+                free -> {
+                    val pages = grid.pages.toMutableList()
+                    pages[taken.page] = pages[taken.page].copy(items = pages[taken.page].items + Placed(taken.item, taken.x, taken.y))
+                    withGrid(out, size, grid.copy(pages = pages))
+                }
+                // An app icon without its place is in the drawer anyway; a pinned shortcut would be lost
+                taken.item is ShortcutItem -> addToFirstFree(out, taken.item, size).first
+                else -> out
+            }
+        }
+        return out
+    }
 
     /** Pages left empty go, except the first (SPEC §4.1). */
     fun dropEmptyPages(grid: Grid): Grid {

@@ -40,6 +40,9 @@ import sh.hnet.launcher.ui.settings.AboutScreen
 import sh.hnet.launcher.ui.settings.AppLicenseScreen
 import sh.hnet.launcher.ui.settings.DrawerSettingsScreen
 import sh.hnet.launcher.ui.settings.HomeSettingsScreen
+import sh.hnet.launcher.ui.settings.HiddenAppsScreen
+import sh.hnet.launcher.ui.settings.HideAppScreen
+import sh.hnet.launcher.ui.hidden.rememberHideApp
 import sh.hnet.launcher.ui.settings.IconSettingsScreen
 import sh.hnet.launcher.ui.settings.LanguageScreen
 import sh.hnet.launcher.ui.settings.LicensesScreen
@@ -56,6 +59,8 @@ fun SettingsApp(onClose: () -> Unit) {
     val context = LocalContext.current
     val stack = rememberNavBackStack(Screen.Settings)
     val snackbars = remember { SnackbarHostState() }
+    // Hiding from Settings › Hidden apps (its confirmation and its Undo live here, over every page)
+    val hideApp = rememberHideApp(snackbars)
 
     // After an update, once: "Updated to x.y.z" with What's new, as in the family. Shown here until the home
     // screen's design says where a launcher announces it (the home screen itself has no snackbars yet)
@@ -105,6 +110,7 @@ fun SettingsApp(onClose: () -> Unit) {
                             onOpenDrawer = { open(Screen.SettingsDrawer) },
                             onOpenHome = { open(Screen.SettingsHome) },
                             onOpenIcons = { open(Screen.SettingsIcons) },
+                            onOpenHidden = { open(Screen.SettingsHidden) },
                             onOpenLanguage = { open(Screen.SettingsLanguage) },
                             onOpenReset = { open(Screen.SettingsReset) },
                             onOpenAbout = { open(Screen.SettingsAbout) },
@@ -113,6 +119,13 @@ fun SettingsApp(onClose: () -> Unit) {
                     entry<Screen.SettingsDrawer> { DrawerSettingsScreen(onBack = back) }
                     entry<Screen.SettingsHome> { HomeSettingsScreen(onBack = back) }
                     entry<Screen.SettingsIcons> { IconSettingsScreen(onBack = back) }
+                    entry<Screen.SettingsHidden> { HiddenAppsScreen(onBack = back, onHideApp = { open(Screen.SettingsHideApp) }) }
+                    entry<Screen.SettingsHideApp> {
+                        HideAppScreen(onBack = back, onHide = { entry ->
+                            hideApp(entry)
+                            back()
+                        })
+                    }
                     entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
                     entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
                     entry<Screen.SettingsAbout> {
