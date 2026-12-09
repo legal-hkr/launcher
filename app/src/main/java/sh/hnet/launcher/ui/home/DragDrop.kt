@@ -321,9 +321,10 @@ fun DropTargetBar(state: DragState, modifier: Modifier = Modifier) {
     val buttons = buildList {
         // Remove takes things off the home screen: nothing from the drawer, its folders included
         if (drag.source != DragSource.DRAWER && drag.source != DragSource.MENU && drag.drawerFolder == null) add(TargetButton.REMOVE)
-        if (entry != null) add(TargetButton.INFO)
+        // A widget from the picker is about its widget, as one on the home screen: nothing about its app
+        if (entry != null && drag.newWidget == null) add(TargetButton.INFO)
         // Not for a pinned shortcut: it would take its whole app
-        if (entry?.canUninstall == true && drag.shortcut == null) add(TargetButton.UNINSTALL)
+        if (entry?.canUninstall == true && drag.shortcut == null && drag.newWidget == null) add(TargetButton.UNINSTALL)
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (button in buttons) {

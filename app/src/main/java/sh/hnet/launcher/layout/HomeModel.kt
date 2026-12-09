@@ -1,5 +1,6 @@
 package sh.hnet.launcher.layout
 
+import sh.hnet.launcher.GridChoice
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import java.io.File
@@ -67,7 +68,7 @@ class HomeModel(
             val read = store.read()
             val list = apps.apps.first { it.loaded }
             val layout = when (read) {
-                is LayoutRead.Found -> dropMissing(read.layout)
+                is LayoutRead.Found -> dropMissing(withGridChoice(read.layout))
                 LayoutRead.Missing -> starting(list.of(Profile.MAIN))
                 is LayoutRead.Broken -> {
                     // A file that couldn't be put aside is never written over
@@ -112,14 +113,20 @@ class HomeModel(
     /** Writes a change still waiting (the home screen goes to the background). */
     fun flush() = store.flush()
 
-    /** Settings › Home screen › Columns and Rows (SPEC §15.2, LOGIKA [D1]): the one layout rebuilt for the new grid. */
+    /** Settings › Home screen › Grid and icon size (SPEC §15.2, LOGIKA [D1]): the one layout rebuilt for the new grid. */
     fun resizeGrid(columns: Int, rows: Int) {
         val current = _layout.value ?: return
-        val grid = LayoutOps.grid(current) ?: return
-        if (grid.columns == columns && grid.rows == rows) return
+        val resized = resized(current, columns, rows)
+        if (resized !== current) set(resized)
+    }
+
+    /** [layout] in a [columns] × [rows] grid; the same layout when it has that grid. */
+    private fun resized(layout: Layout, columns: Int, rows: Int): Layout {
+        val grid = LayoutOps.grid(layout) ?: return layout
+        if (grid.columns == columns && grid.rows == rows) return layout
         // Hidden apps' remembered cells mean nothing in the new grid (they are in the drawer; shortcuts go to free cells)
-        val hidden = current.hidden.map { app -> app.copy(taken = app.taken.map { if (it.page >= 0) it.copy(page = -1) else it }) }
-        set(current.copy(grids = current.grids + (Layout.COMPACT to LayoutOps.resize(grid, columns, rows)), hidden = hidden))
+        val hidden = layout.hidden.map { app -> app.copy(taken = app.taken.map { if (it.page >= 0) it.copy(page = -1) else it }) }
+        return layout.copy(grids = layout.grids + (Layout.COMPACT to LayoutOps.resize(grid, columns, rows)), hidden = hidden)
     }
 
     /**
@@ -164,7 +171,8 @@ class HomeModel(
         val (layout, dropped) = itemFor(current, item, app, shortcut) ?: return null
         val result = LayoutOps.dropOnPage(layout, dropped, item?.id, page, landing, span.x, span.y)
         set(result.layout)
-        return result.pageAfter(page) to dropped.id
+        // Where it is: another place than the landing when the page changed meanwhile
+        return (pageOf(dropped.id) ?: result.pageAfter(page)) to dropped.id
     }
 
     /** A dragged [item] (null: [app] from the drawer) put in the dock before [index] (SPEC §5.2); where [shownPage] is afterwards, and the item's id. */
@@ -409,8 +417,13 @@ class HomeModel(
     }
 
     /** Widget [id] resized to [x], [y], [w] × [h] cells (SPEC §11.5); nothing when the cells aren't free. */
-    fun resizeWidget(id: Long, x: Int, y: Int, w: Int, h: Int) {
-        _layout.value?.let { set(LayoutOps.resizePlaced(it, id, x, y, w, h)) }
+    /** Whether the widget took the cells (they may have been taken meanwhile). */
+    fun resizeWidget(id: Long, x: Int, y: Int, w: Int, h: Int): Boolean {
+        val current = _layout.value ?: return false
+        val resized = LayoutOps.resizePlaced(current, id, x, y, w, h)
+        if (resized === current) return false
+        set(resized)
+        return true
     }
 
     /** The adding of widget [itemId] ended (SPEC §11.2–11.3): it shows, or it goes with its id and its cells are free. */
@@ -428,9 +441,9 @@ class HomeModel(
             // Refused, cancelled, or its place gone meanwhile (Reset layout): no widget, its id deleted, an extra page
             // made for it gone too
             if (there) {
-                val removed = LayoutOps.remove(current, itemId).first
-                val grid = LayoutOps.grid(removed)
-                set(if (grid != null) removed.copy(grids = removed.grids + (Layout.COMPACT to LayoutOps.dropEmptyPages(grid))) else removed)
+                set(LayoutOps.remove(current, itemId).first)
+                // As after any removal: hidden apps' pages and Undo follow the pages that go
+                dropEmptyPages()
             }
             widgets.delete(appWidgetId)
             if (outcome != WidgetOutcome.ADDED) widgets.report(outcome)
@@ -473,8 +486,10 @@ class HomeModel(
         return cleaned
     }
 
-    /** Puts [removed] back, unless its app was uninstalled meanwhile (it would hold a cell without an icon). */
-    /** Puts [removed] back (see above); the page it came back to (when it was on a page), for showing it. */
+    /**
+     * Puts [removed] back, unless its app was uninstalled meanwhile (it would hold a cell without an icon); the page it
+     * came back to (when it is on a page), for showing it.
+     */
     fun undo(removed: Removed): Int? {
         val item = removed.item
         if (item is ShortcutItem) {
@@ -482,14 +497,22 @@ class HomeModel(
             // Its app gone, or its shortcut no longer pinned (the app removed it): it would come back as a ghost
             val appThere = apps.apps.value.of(item.shortcut.profile).any { it.key.packageName == item.shortcut.packageName }
             if (!appThere || item.shortcut !in _pinned.value) {
+                removalMarks.remove(removed)
                 _layout.value?.let(::syncPins)
                 return null
             }
             shortcutAdditions++
         }
-        if (item is AppItem && apps.apps.value.find(item.app) == null) return null
-        // A widget whose app went meanwhile would only show its failed frame
-        if (item is WidgetItem && item.appWidgetId?.let(widgets::info) == null) return null
+        if (item is AppItem && apps.apps.value.find(item.app) == null) {
+            removalMarks.remove(removed)
+            return null
+        }
+        // A widget whose app went meanwhile would only show its failed frame: it goes for good, its id too
+        if (item is WidgetItem && item.appWidgetId?.let(widgets::info) == null) {
+            removalMarks.remove(removed)
+            item.appWidgetId?.let(widgets::delete)
+            return null
+        }
         // A folder whose apps were uninstalled meanwhile comes back without them (dissolved when one is left); nothing of
         // an app hidden meanwhile comes back
         val now = _layout.value ?: return null
@@ -500,7 +523,8 @@ class HomeModel(
         set(LayoutOps.removeWhere(restored) { item ->
             (item is AppItem && (item.app.packageName to item.app.profile) in hidden) || (item is ShortcutItem && (item.shortcut.packageName to item.shortcut.profile) in hidden)
         })
-        return if (removed.where is Where.OnPage) pageOf(item.id) else null
+        // Null in the dock and in folders; a dock filled meanwhile sent it to the pages
+        return pageOf(item.id)
     }
 
     /** The page [id] stands on, or null. */
@@ -628,8 +652,8 @@ class HomeModel(
     /** Before the home screen was ever laid out in this process: from the screen's size and the grid. */
     private fun estimatedCells(): Cells {
         val grid = _layout.value?.let { LayoutOps.grid(it) }
-        val columns = grid?.columns ?: startingColumns()
-        val rows = grid?.rows ?: ROWS
+        val columns = grid?.columns ?: GridChoice.MEDIUM.columns
+        val rows = grid?.rows ?: GridChoice.MEDIUM.rows
         val configuration = context.resources.configuration
         // The bars, the field, the dock and the indicator take about this much of the height (SPEC §4.1)
         return Cells((configuration.screenWidthDp - 24f) / columns, (configuration.screenHeightDp - ESTIMATED_CHROME_DP) / rows, columns, rows)
@@ -728,6 +752,13 @@ class HomeModel(
         return withoutMissingActivities(result, null)
     }
 
+    /** An older layout's grid (columns and rows chosen apart) as the nearest of the grid choices. */
+    private fun withGridChoice(layout: Layout): Layout {
+        val grid = LayoutOps.grid(layout) ?: return layout
+        val choice = GridChoice.of(grid.columns, grid.rows)
+        return resized(layout, choice.columns, choice.rows)
+    }
+
     /**
      * [layout] without app icons whose activity isn't in the list while its profile is there and running (a paused
      * work profile may list nothing, so it is left alone); only [packageName]'s when given.
@@ -737,7 +768,7 @@ class HomeModel(
         return LayoutOps.removeWhere(layout) { item ->
             item is AppItem &&
                 (packageName == null || item.app.packageName == packageName) &&
-                item.app.profile in list.users && item.app.profile !in list.paused &&
+                item.app.profile in list.users && item.app.profile !in list.paused && item.app.profile !in apps.guessed &&
                 list.find(item.app) == null
         }
     }
@@ -746,7 +777,7 @@ class HomeModel(
      * The starting layout (LOGIKA §14.4, [D3]): the default phone, SMS, browser and camera in the dock; the family's
      * Kalendarz, Galeria, Muzyka and Kontakty in the first row of page 1, filled up with other apps A–Ż.
      */
-    private suspend fun starting(main: List<AppEntry>): Layout = startingFrom(apps.defaultApps(), main, startingColumns(), ROWS, 1L)
+    private suspend fun starting(main: List<AppEntry>): Layout = startingFrom(apps.defaultApps(), main, GridChoice.MEDIUM.columns, GridChoice.MEDIUM.rows, 1L)
 
     private fun startingFrom(defaults: DefaultApps, main: List<AppEntry>, columns: Int, rows: Int, firstId: Long): Layout {
         fun first(packageName: String?): AppKey? = packageName?.let { name -> main.firstOrNull { it.key.packageName == name }?.key }
@@ -758,14 +789,7 @@ class HomeModel(
         return LayoutOps.starting(columns, rows, dock, (family + others).take(FIRST_ROW), firstId)
     }
 
-    /** 4 columns up to 411 dp of width, 5 from 412 dp (SPEC §4.1); a setting from stage 2c. */
-    private fun startingColumns(): Int {
-        val width = minOf(context.resources.configuration.screenWidthDp, context.resources.configuration.screenHeightDp)
-        return if (width >= 412) 5 else 4
-    }
-
     private companion object {
-        const val ROWS = 5
         const val ESTIMATED_CHROME_DP = 230f
         const val FIRST_ROW = 4
         val FAMILY = listOf("sh.hnet.calendar", "sh.hnet.gallery", "sh.hnet.music", "sh.hnet.contacts")

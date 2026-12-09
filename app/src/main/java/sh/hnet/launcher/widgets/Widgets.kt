@@ -71,7 +71,13 @@ class Widgets(private val context: Context) {
 
     /** Every provider of [users] for the home screen. */
     fun providers(users: Map<Profile, UserHandle>): List<WidgetProvider> = users.flatMap { (profile, user) ->
-        manager.getInstalledProvidersForProfile(user)
+        // A profile going away meanwhile
+        val installed = try {
+            manager.getInstalledProvidersForProfile(user)
+        } catch (_: SecurityException) {
+            emptyList()
+        }
+        installed
             .filter { it.widgetCategory and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN != 0 }
             .map { WidgetProvider(it, profile, user) }
     }

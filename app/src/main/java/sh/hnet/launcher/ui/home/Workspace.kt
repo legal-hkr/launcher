@@ -2,6 +2,16 @@
 
 package sh.hnet.launcher.ui.home
 
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
@@ -138,14 +148,22 @@ class DragController(val state: DragState, private val onMove: (Offset) -> Unit,
         onMove(finger)
     }
 
+    // A gesture whose drag was already ended (Home cancels it under the finger) does nothing more: its lift mustn't
+    // cut the drop's settling short
+
     fun move(finger: Offset) {
+        if (state.drag == null) return
         state.finger = finger
         onMove(finger)
     }
 
-    fun drop() = end(onEnd(true))
+    fun drop() {
+        if (state.drag != null) end(onEnd(true))
+    }
 
-    fun cancel() = end(onEnd(false))
+    fun cancel() {
+        if (state.drag != null) end(onEnd(false))
+    }
 
     private fun end(settle: Settle?) {
         // The item stands at its place at once (not travelling from the old one), unseen until the icon arrives
@@ -192,7 +210,8 @@ internal fun slideTo(target: Dp, id: Long): Dp {
 private const val PANEL_GLASS = 0.16f
 private const val PANEL_GLASS_SHARP = 0.28f
 private const val PANEL_EDGE = 0.7f
-private val PANEL_SHAPE = RoundedCornerShape(28.dp)
+private val PANEL_RADIUS = 28.dp
+private val PANEL_SHAPE = RoundedCornerShape(PANEL_RADIUS)
 
 /** The gap between a shrunk page and the neighbor peeking beside it. */
 private val PEEK_GAP = 8.dp
@@ -214,8 +233,8 @@ fun Pages(
     pager: PagerState,
     iconSize: Dp,
     editing: Boolean,
-    pageScale: Float,
-    shrink: Float,
+    pageScale: () -> Float,
+    shrink: () -> Float,
     blur: Boolean,
     geometry: HomeGeometry,
     apps: (AppKey) -> AppEntry?,
@@ -230,9 +249,11 @@ fun Pages(
     val drag = LocalDragController.current.state
     // While dragging every page stays composed: the dragged icon's own page keeps its gesture when the pages turn
     // The neighbors that peek must be composed too
+    val shrinkNow by rememberUpdatedState(shrink)
+    val shrunk by remember { derivedStateOf { shrinkNow() > 0f } }
     val beyond = when {
         drag.active -> grid.pages.size
-        shrink > 0f -> 1
+        shrunk -> 1
         else -> 0
     }
     // The panel as AOSP's (the owner's screenshots, 9 Dec 2026): smoked glass in the wallpaper's text color over the
@@ -249,15 +270,26 @@ fun Pages(
                 // At full size, before the layer: where the page will stand after a drop
                 .onGloballyPositioned { if (index == pager.currentPage) geometry.page = it.boundsInWindow() }
                 .graphicsLayer {
-                    scaleX = pageScale
-                    scaleY = pageScale
+                    val scale = pageScale()
+                    scaleX = scale
+                    scaleY = scale
                     transformOrigin = TransformOrigin(0.5f, 1f)
                     // The neighbors move in by the room the shrinking leaves, less a gap: their edges peek
                     val offset = (index - pager.currentPage) - pager.currentPageOffsetFraction
-                    translationX = -offset * (size.width * (1f - pageScale) - PEEK_GAP.toPx() * shrink)
+                    translationX = -offset * (size.width * (1f - scale) - PEEK_GAP.toPx() * shrink())
                 }
-                .background(glass.copy(alpha = glass.alpha * shrink), PANEL_SHAPE)
-                .border(2.dp, edge.copy(alpha = edge.alpha * shrink), PANEL_SHAPE),
+                // Drawn, not composed: the shrinking changes every frame
+                .drawBehind {
+                    val amount = shrink()
+                    if (amount <= 0f) return@drawBehind
+                    drawOutline(PANEL_SHAPE.createOutline(size, layoutDirection, this), glass.copy(alpha = glass.alpha * amount))
+                    // As a border: the line inside the edge
+                    val line = 2.dp.toPx()
+                    inset(line / 2) {
+                        val radius = PANEL_RADIUS.toPx() - line / 2
+                        drawRoundRect(edge.copy(alpha = edge.alpha * amount), cornerRadius = CornerRadius(radius, radius), style = Stroke(line))
+                    }
+                },
         ) {
             if (index >= grid.pages.size) {
                 // The page after the last one (edit mode, or a drag past the last page): a drop here makes it
@@ -367,7 +399,7 @@ private fun PageCells(
                 ) {
                     val item = placed.item
                     if (item is WidgetItem) {
-                        HomeWidget(item, index, placed.x, placed.y, cellWidth * spanX, cellHeight * spanY, Span(spanX, spanY), editing, apps)
+                        HomeWidget(item, index, placed.x, placed.y, cellWidth * spanX, cellHeight * spanY, Span(spanX, spanY), editing)
                     } else {
                         // The label is the cell's width less 8 dp (SPEC §4.3); without labels the icon stands alone in the middle
                         val labelWidth = if (LocalLabelLines.current > 0) cellWidth - 8.dp else null
@@ -564,7 +596,14 @@ private fun HomeFolder(
                 onDragCancel = dragging::cancel,
                 onPress = { held.pressed = it },
             )
-            .semantics { contentDescription = description },
+            // One node with the label (M3's basics): opened by accessibility actions too
+            .clearAndSetSemantics {
+                contentDescription = description
+                onClick {
+                    if (!editing) onOpenFolder(folder, bounds)
+                    true
+                }
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -641,7 +680,18 @@ private fun HomeIcon(item: AppItem, source: DragSource, page: Int?, entry: AppEn
                 onDragCancel = dragging::cancel,
                 onPress = { held.pressed = it },
             )
-            .semantics { contentDescription = entry.label },
+            // One node with the label (M3's basics): opened and its menu reached by accessibility actions too
+            .clearAndSetSemantics {
+                contentDescription = entry.label
+                onClick {
+                    if (!editing) onOpen(entry, bounds)
+                    true
+                }
+                onLongClick {
+                    menu = true
+                    true
+                }
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val drag = LocalDragController.current.state

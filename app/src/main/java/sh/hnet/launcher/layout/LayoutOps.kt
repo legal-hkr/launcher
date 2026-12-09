@@ -202,7 +202,12 @@ object LayoutOps {
      * else the first free one on the pages, else a new last page. A dock item goes back to its index.
      */
     fun undo(layout: Layout, removed: Removed, size: String = Layout.COMPACT): Layout = when (val where = removed.where) {
-        is Where.InDock -> layout.copy(dock = layout.dock.toMutableList().apply { add(where.index.coerceIn(0, layout.dock.size), removed.item) })
+        // A dock filled meanwhile: to the pages, the dock never holds more than its capacity
+        is Where.InDock -> if (layout.dock.size >= DOCK_CAPACITY) {
+            addToFirstFree(layout, removed.item, size).first
+        } else {
+            layout.copy(dock = layout.dock.toMutableList().apply { add(where.index.coerceIn(0, layout.dock.size), removed.item) })
+        }
         // Back into its folder; when the folder went (it was left with one item), the folder again in that item's place;
         // when even that item is gone, to the first free place
         is Where.InFolder -> if (folder(layout, where.folder, size) == null && where.dissolvedInto != null && contains(layout, where.dissolvedInto, size)) {
@@ -301,9 +306,36 @@ object LayoutOps {
         val pages = grid.pages.toMutableList()
         while (pages.size <= page) pages += Page()
         val moved = pages[page].items.map { placed -> moves[placed.item.id]?.let { placed.copy(x = it.x, y = it.y) } ?: placed }
-        pages[page] = Page(moved + Placed(item, landing.cell.x, landing.cell.y, spanX, spanY))
+        val dropped = Placed(item, landing.cell.x, landing.cell.y, spanX, spanY)
+        pages[page] = if (overlaps(moved + dropped, grid.columns, grid.rows)) {
+            // The page changed since the landing was worked out (an app placed there meanwhile): nothing is moved, the
+            // item takes the nearest free place, else a new page
+            val unchanged = grid.copy(pages = pages)
+            val cell = nearestFree(unchanged, page, spanX, spanY, landing.cell.x, landing.cell.y)
+            if (cell != null) {
+                Page(pages[page].items + Placed(item, cell.x, cell.y, spanX, spanY))
+            } else {
+                pages += Page(listOf(Placed(item, 0, 0, spanX, spanY)))
+                pages[page]
+            }
+        } else {
+            Page(moved + dropped)
+        }
         val (kept, pageAfter, indices) = dropEmptyPagesMapped(grid.copy(pages = pages))
         return Dropped(withGrid(base, size, kept).hiddenPagesAfter(indices), pageAfter)
+    }
+
+    /** Whether any two of [items] share a cell, or one reaches past a [columns] × [rows] grid. */
+    private fun overlaps(items: List<Placed>, columns: Int, rows: Int): Boolean {
+        val taken = Array(columns) { BooleanArray(rows) }
+        for (placed in items) {
+            if (placed.x < 0 || placed.y < 0 || placed.x + placed.spanX > columns || placed.y + placed.spanY > rows) return true
+            for (x in placed.x until placed.x + placed.spanX) for (y in placed.y until placed.y + placed.spanY) {
+                if (taken[x][y]) return true
+                taken[x][y] = true
+            }
+        }
+        return false
     }
 
     /** A dragged [item] put in the dock before [index] (counted without the item itself when it comes from the dock), taken from where it was. */

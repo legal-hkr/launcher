@@ -32,11 +32,12 @@ import sh.hnet.launcher.ui.components.DialogConfirmButton
  * classpath; update when a dependency with another license is added).
  */
 private val COMPONENTS = listOf(
-    "AndroidX (Jetpack Compose, Material 3, Room, Navigation 3, DataStore, Lifecycle, Activity, Core)",
+    "AndroidX (Jetpack Compose, Material 3, Navigation 3, DataStore, Lifecycle, Activity, Core, Window)",
     "Kotlin",
     "kotlinx.coroutines",
     "kotlinx.serialization",
-    "Guava",
+    "kotlinx.atomicfu",
+    "Guava ListenableFuture",
     "Okio",
     "JSpecify",
     "JetBrains Java Annotations",

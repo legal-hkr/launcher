@@ -358,7 +358,7 @@ private fun PreviewCard(
 }
 
 /** A plain rounded plate of a widget's size, the drag's picture when its preview has no view to draw. */
-private fun platePicture(width: Int, height: Int, color: Int): androidx.compose.ui.graphics.ImageBitmap {
+internal fun platePicture(width: Int, height: Int, color: Int): androidx.compose.ui.graphics.ImageBitmap {
     val bitmap = androidx.core.graphics.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1))
     val radius = minOf(width, height) * 0.12f
     android.graphics.Canvas(bitmap).drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color })

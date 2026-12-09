@@ -72,7 +72,7 @@
 
     <!-- Settings: home role, appearance, App drawer -->
     <string name="title_not_home">Another app is the home screen</string>
-    <string name="desc_not_home">The home button opens another app. Private space and app shortcuts don’t work.</string>
+    <string name="desc_not_home">The home button opens another app. App shortcuts, adding from other apps and pausing work apps don’t work.</string>
     <string name="button_set">Set</string>
     <string name="title_default_home">Default home screen</string>
     <string name="label_this_app">This app</string>
@@ -98,7 +98,7 @@
     <!-- Settings › Reset -->
     <string name="title_settings_reset">Reset</string>
     <string name="desc_settings_reset_row">Restore default settings</string>
-    <string name="desc_settings_reset">Every setting returns to its default, and the app follows the system language.</string>
+    <string name="desc_settings_reset">Every setting returns to its default, and the app follows the system language. The home screen’s layout stays unchanged.</string>
     <string name="button_restore_defaults">Restore defaults</string>
     <string name="title_confirm_restore_defaults">Restore defaults?</string>
     <string name="msg_confirm_restore_defaults">Every setting will return to its default, and the app will follow the system language.</string>
@@ -129,12 +129,6 @@
     <string name="desc_icons_shape">Shape: %1$s</string>
     <string name="title_group_layout">Layout</string>
     <string name="title_group_behavior">Behavior</string>
-    <string name="title_columns">Columns</string>
-    <string name="title_rows">Rows</string>
-    <string name="title_icon_size">Icon size</string>
-    <string name="label_small">Small</string>
-    <string name="label_medium">Medium</string>
-    <string name="label_large">Large</string>
     <string name="title_labels">Labels</string>
     <string name="title_two_line_labels">Two-line labels</string>
     <string name="title_search_field">Search field</string>
@@ -202,4 +196,7 @@
     <string name="title_show_default">Show %1$s?</string>
     <string name="desc_show_default">%1$s is the default app again. Its icon is hidden.</string>
     <string name="label_all_apps">All apps</string>
+    <string name="title_grid">Grid and icon size</string>
+    <string name="label_grid_medium">4 × 5 (medium)</string>
+    <string name="label_grid_small">5 × 6 (small)</string>
 </resources>

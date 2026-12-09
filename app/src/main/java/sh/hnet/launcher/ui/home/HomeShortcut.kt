@@ -1,5 +1,8 @@
 package sh.hnet.launcher.ui.home
 
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -94,7 +97,18 @@ fun HomeShortcut(item: ShortcutItem, source: DragSource, page: Int?, iconSize: D
                 onDragCancel = dragging::cancel,
                 onPress = { held.pressed = it },
             )
-            .semantics { contentDescription = item.label },
+            // One node with the label (M3's basics): opened and its menu reached by accessibility actions too
+            .clearAndSetSemantics {
+                contentDescription = item.label
+                onClick {
+                    if (!editing && entry != null) actions.openShortcut(entry, bounds)
+                    true
+                }
+                onLongClick {
+                    menu = true
+                    true
+                }
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val iconModifier = Modifier

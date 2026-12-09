@@ -1,5 +1,11 @@
 package sh.hnet.launcher.ui.home
 
+import sh.hnet.launcher.GridChoice
+import kotlinx.coroutines.yield
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.content.ActivityNotFoundException
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
@@ -150,7 +156,6 @@ import sh.hnet.launcher.layout.WidgetItem
 import sh.hnet.launcher.widgets.Widgets
 import sh.hnet.launcher.widgets.WidgetSetupActivity
 import sh.hnet.launcher.widgets.WidgetOutcome
-import sh.hnet.launcher.IconSize
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
 import sh.hnet.launcher.apps.Profile
@@ -258,7 +263,7 @@ fun HomeScreen(
     val drawer = remember { DrawerState(scope, spec, onClosing = { hideKeyboard() }, onReset = { query.clearText() }) }
     val browser by app.apps.browser.collectAsStateWithLifecycle()
     // Settings › Home screen (SPEC §15.2)
-    val iconSizeChoice by app.preferences.iconSize.collectAsStateWithLifecycle(IconSize.MEDIUM)
+    val iconSizeDp = (grid?.let { GridChoice.of(it.columns, it.rows) } ?: GridChoice.MEDIUM).iconDp
     val labelsOn by app.preferences.labels.collectAsStateWithLifecycle(true)
     val twoLines by app.preferences.twoLineLabels.collectAsStateWithLifecycle(false)
     val searchFieldOn by app.preferences.searchField.collectAsStateWithLifecycle(true)
@@ -281,10 +286,13 @@ fun HomeScreen(
     val dark = isSystemInDarkTheme()
     val blur by rememberUpdatedState(blurSupported)
 
+    // The widget picker (SPEC §11.1), from the empty-space menu and edit mode
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
         // Home on the home screen: first what is open closes; with nothing open, back to page 1 (SPEC §4.1)
         homePresses.collect { inFront ->
-            val somethingOpen = drawer.isOpen || menus.open > 0 || editing || openFolder != null || widgetFrame.widget != null || drag.active
+            val somethingOpen = drawer.isOpen || menus.open > 0 || editing || openFolder != null || widgetFrame.widget != null || drag.active || pickerOpen
             menus.dismissAll()
             widgetFrame.close()
             editing = false
@@ -314,16 +322,16 @@ fun HomeScreen(
         MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "pages",
     )
-    val shrink = ((1f - pageScale) / (1f - SPRING_SCALE)).coerceIn(0f, 1f)
+    // Read where it's drawn, not here: the screen isn't composed again every frame of the shrinking
+    val shrink = { ((1f - pageScale) / (1f - SPRING_SCALE)).coerceIn(0f, 1f) }
     // A lifted widget takes the scale the pages are going to (as Launcher3): its picture matches the cells under it
     SideEffect { drag.pageScale = if (editing) EDIT_SCALE else SPRING_SCALE }
     // As Launcher3: a drag on the home screen brings an empty page past the last one at once, peeking at the side; it
     // goes again after the drag unless something was dropped on it
     LaunchedEffect(springLoaded) { if (springLoaded && !editing) extraPage = true }
-    val shrinkNow by rememberUpdatedState(shrink)
     LaunchedEffect(Unit) {
         snapshotFlow {
-            if (blur) maxOf(maxOf(drawer.progress, shrinkNow) * blurPx, folderProgress.value.coerceIn(0f, 1f) * folderBlurPx).roundToInt() else 0
+            if (blur) maxOf(maxOf(drawer.progress, shrink()) * blurPx, folderProgress.value.coerceIn(0f, 1f) * folderBlurPx).roundToInt() else 0
         }.distinctUntilChanged().collect(onWindowBlur)
     }
     LaunchedEffect(dark) {
@@ -510,7 +518,9 @@ fun HomeScreen(
         // Back to a default whose icon is hidden first; else the system apps another default replaced
         found.defaults.firstNotNullOfOrNull { if ((it to Profile.MAIN) in hiddenApps) entry(it) else null }?.let { return@remember DefaultsCard.Show(found.signature, it) }
         val visible = found.duplicates.filter { (it to Profile.MAIN) !in hiddenApps }.mapNotNull(::entry)
-        if (visible.isEmpty()) null else DefaultsCard.Hide(found.signature, visible, found.replacing.mapNotNull { entry(it)?.label })
+        if (visible.isEmpty()) return@remember null
+        // A default without a launcher icon of its own still has a name
+        DefaultsCard.Hide(found.signature, visible, found.replacing.map { name -> entry(name)?.label ?: found.labels[name] ?: name })
     }
     // Defaults with nothing to propose are seen too: hiding a default by hand later (no change) brings no card
     LaunchedEffect(duplicates, defaultsCard, layout != null) {
@@ -611,8 +621,6 @@ fun HomeScreen(
         },
         remove = { item, label -> removedFromHome(item.id, label) },
     )
-    // The widget picker (SPEC §11.1), from the empty-space menu and edit mode
-    var pickerOpen by rememberSaveable { mutableStateOf(false) }
     // From an app's menu: only its widgets (SPEC §10.1)
     var pickerAppPackage by rememberSaveable { mutableStateOf<String?>(null) }
     var pickerAppProfile by rememberSaveable { mutableStateOf<Profile?>(null) }
@@ -774,7 +782,7 @@ fun HomeScreen(
         // feel random): its middle as drawn, wherever the finger holds it
         val iconMiddle = finger - dragged.grab * drag.liftScale + Offset(geometry.iconPx, geometry.iconPx) * (drag.liftScale / 2f)
         // A widget never goes into the dock
-        if (!editing && dragged.homeItem !is WidgetItem && dragged.newWidget == null && geometry.dock.inflate(DOCK_SLACK_PX).contains(finger)) {
+        if (!editing && dragged.homeItem !is WidgetItem && dragged.newWidget == null && geometry.dock.inflate(with(density) { DOCK_SLACK.toPx() }).contains(finger)) {
             val others = dockItems.filter { it.id != dragged.homeItem?.id }
             if (merges && others.isNotEmpty()) {
                 // The middle of a dock icon as the dock draws it now (with the gap, if open): a folder there, also in a
@@ -890,7 +898,8 @@ fun HomeScreen(
     fun showPageOnceApplied(page: Int) {
         val applied = app.home.layout.value
         scope.launch {
-            snapshotFlow { layout }.first { it === applied }
+            // Or a newer one: the model may set twice before a frame, and the screen never sees the first
+            snapshotFlow { layout }.first { it === applied || it === app.home.layout.value }
             pager.scrollToPage(page)
         }
     }
@@ -907,7 +916,8 @@ fun HomeScreen(
         val shown = pager.currentPage
         if (shown in emptyPages) {
             val before = (shown - 1 downTo 0).first { it !in emptyPages }
-            pager.animateScrollToPage(before)
+            // Its own coroutine: a touch stopping the glide mustn't end this before the page goes
+            scope.launch { pager.animateScrollToPage(before) }.join()
         }
         val now = pager.currentPage
         val target = now - emptyPages.count { it < now }
@@ -915,7 +925,7 @@ fun HomeScreen(
         app.home.dropEmptyPages()
         if (target != now) {
             snapshotFlow { layout }.first { it !== applied }
-            pager.scrollToPage(target)
+            scope.launch { pager.scrollToPage(target) }.join()
         }
     }
 
@@ -1025,7 +1035,11 @@ fun HomeScreen(
                     if (target.page >= (grid?.pages?.size ?: 0)) extraUntil = app.home.layout.value
                     // The page the item landed on stays in view though empty pages before it went
                     showPageOnceApplied(result.first)
-                    val to = if (dragged.snapshot != null) cellWidget(landing.cell.x, landing.cell.y, pageScale) else cellIcon(landing.cell.x, landing.cell.y, pageScale)
+                    // Where it really went (another free place when the page changed meanwhile)
+                    val at = app.home.layout.value?.let { LayoutOps.placed(it, result.second) }
+                    val x = at?.x ?: landing.cell.x
+                    val y = at?.y ?: landing.cell.y
+                    val to = if (dragged.snapshot != null) cellWidget(x, y, pageScale) else cellIcon(x, y, pageScale)
                     settle(to, pageScale, result.second)
                 } else {
                     back()
@@ -1049,7 +1063,8 @@ fun HomeScreen(
                     val result = (landing as? Landing.Place)?.let { app.home.dropOnPage(dragged.homeItem, dragged.entry?.key, target.page, it) }
                     if (landing is Landing.Place && result != null) {
                         showPageOnceApplied(result.first)
-                        settle(cellIcon(landing.cell.x, landing.cell.y, pageScale), pageScale, result.second)
+                        val at = app.home.layout.value?.let { LayoutOps.placed(it, result.second) }
+                        settle(cellIcon(at?.x ?: landing.cell.x, at?.y ?: landing.cell.y, pageScale), pageScale, result.second)
                     } else {
                         back()
                     }
@@ -1114,6 +1129,9 @@ fun HomeScreen(
     // Home: a drag goes nowhere (out of the picker or a menu too) and the picker closes
     LaunchedEffect(Unit) {
         homePresses.collect {
+            // After the collector above has seen what was open (the picker, a drag): it decides whether Home also goes
+            // back to page 1
+            yield()
             if (drag.active) dragController.cancel()
             pickerOpen = false
             setPickerApp(null)
@@ -1144,10 +1162,10 @@ fun HomeScreen(
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 4.dp
         val travelPx = with(density) { (maxHeight - top).toPx() }
         val topPx = with(density) { top.toPx() }
-        // The icon size (SPEC §4.2): as set (48, 56 or 64 dp), but no wider than the cell less 12 dp, and small enough
+        // The icon size (SPEC §4.2): from the grid choice (56 dp at 4 × 5, 48 dp at 5 × 6), but no wider than the cell less 12 dp, and small enough
         // that icon, gap and labels fit a row at the font scale in use; the dock and the drawer use the same
-        val columns = grid?.columns ?: 4
-        val rows = grid?.rows ?: 5
+        val columns = grid?.columns ?: GridChoice.MEDIUM.columns
+        val rows = grid?.rows ?: GridChoice.MEDIUM.rows
         val insets = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val labelHeight = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
         // Without the search field its 56 dp and the 24 dp over it go to the grid
@@ -1160,8 +1178,8 @@ fun HomeScreen(
             val labels = ((if (lines > 0) 6.dp else 0.dp) + labelHeight * lines) * rows
             // The dock's row is one more icon high; without the field it is at least edit mode's 56 dp buttons, so
             // the pages don't jump when the mode starts
-            val shared = minOf(iconSizeChoice.dp.dp, byWidth, (maxHeight - fixed - labels) / (rows + 1))
-            return if (searchFieldOn || shared >= EDIT_ROW) shared else minOf(iconSizeChoice.dp.dp, byWidth, (maxHeight - fixed - EDIT_ROW - labels) / rows)
+            val shared = minOf(iconSizeDp.dp, byWidth, (maxHeight - fixed - labels) / (rows + 1))
+            return if (searchFieldOn || shared >= EDIT_ROW) shared else minOf(iconSizeDp.dp, byWidth, (maxHeight - fixed - EDIT_ROW - labels) / rows)
         }
         // Labels give way before icons get too small (many rows, two lines, a large font): two lines become one, then none
         val shownLines = (labelLines downTo 0).firstOrNull { sizeFor(it) >= MIN_ICON } ?: 0
@@ -1222,7 +1240,7 @@ fun HomeScreen(
                             pager = pager,
                             iconSize = iconSize,
                             editing = editing,
-                            pageScale = pageScale,
+                            pageScale = { pageScale },
                             shrink = shrink,
                             blur = blur,
                             geometry = geometry,
@@ -1390,7 +1408,7 @@ fun HomeScreen(
                     FolderPanel(
                         folder = folder,
                         open = open,
-                        progress = folderProgress.value,
+                        progress = { folderProgress.value },
                         back = folderBack,
                         blur = blur,
                         iconSize = iconSize,
@@ -1545,10 +1563,8 @@ private const val REST_MS = 150L
 /** Over an icon a folder could be made with: how long before it moves out of the way. */
 private const val REORDER_MS = 500L
 
-/** The dock's capacity until it becomes a setting (SPEC §5.1, 2c). */
-
 /** The dock takes a drop a little above and below its icons too. */
-private const val DOCK_SLACK_PX = 24f
+private val DOCK_SLACK = 24.dp
 
 /** The design system's translucency for the launcher's sheets (`opacity-drawer`, owner, 8 Dec 2026). */
 private const val DRAWER_OPACITY = 0.8f
@@ -1562,8 +1578,19 @@ private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
     // The sheet's own field, read-only (the owner, 9 Dec 2026): when the sheet's field rises from here, it is the same
     // field to the pixel – its icon and text where these are; a tap anywhere on it opens search
     val nothing = rememberTextFieldState()
+    val hint = stringResource(R.string.hint_search)
     Box(modifier.fillMaxWidth()) {
-        sh.hnet.launcher.ui.drawer.SearchField(nothing, stringResource(R.string.hint_search), onSearch = {}, color = MaterialTheme.colorScheme.surfaceContainerHigh)
+        // Never focused or typed in (a keyboard's Tab, the screen reader): the click layer above stands for it
+        sh.hnet.launcher.ui.drawer.SearchField(
+            nothing,
+            hint,
+            onSearch = {},
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier
+                .clearAndSetSemantics {}
+                .focusProperties { onEnter = { cancelFocusChange() } }
+                .focusGroup(),
+        )
         // The ripple on a tap only, not while held (the owner, 9 Dec 2026): a hold is the start of a swipe, and the field
         // goes when the drawer moves – a ripple growing under the finger was cut off there
         val taps = remember { MutableInteractionSource() }
@@ -1586,6 +1613,7 @@ private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
                 }
                 .semantics {
                     role = Role.Button
+                    contentDescription = hint
                     onClick {
                         open()
                         true

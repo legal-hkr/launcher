@@ -71,8 +71,8 @@ private val MENU_WIDTH = 268.dp
 /**
  * An app's menu in the drawer and in search results (SPEC §10.1–10.2), the family's `DropdownMenuPopup` with groups:
  * the app's shortcuts (when it has any), App info, and Uninstall in a group of its own in `error` (only for an app
- * that can be uninstalled). Add to home screen in the drawer, Remove on the home screen. Hide comes with stage 4,
- * Widgets with stage 3.
+ * that can be uninstalled). Widgets (when it has any), App info, Hide, and Add to home screen in the drawer or Remove
+ * on the home screen.
  */
 @Composable
 fun AppMenu(

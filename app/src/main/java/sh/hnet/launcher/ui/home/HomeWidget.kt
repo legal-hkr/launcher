@@ -1,5 +1,7 @@
 package sh.hnet.launcher.ui.home
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.os.Bundle
 import android.util.SizeF
 import android.view.HapticFeedbackConstants
@@ -30,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,7 +59,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import sh.hnet.launcher.LauncherApplication
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
-import sh.hnet.launcher.apps.AppKey
 import sh.hnet.launcher.layout.WidgetItem
 import sh.hnet.launcher.ui.components.AppIcon
 import sh.hnet.launcher.widgets.LauncherWidgetView
@@ -70,17 +72,21 @@ import sh.hnet.launcher.widgets.Widgets
  * drag it as any item (SPEC §7.2); taps and scrolls go to the widget itself.
  */
 @Composable
-fun HomeWidget(item: WidgetItem, page: Int, x: Int, y: Int, width: Dp, height: Dp, span: Span, editing: Boolean, apps: (AppKey) -> AppEntry?) {
+fun HomeWidget(item: WidgetItem, page: Int, x: Int, y: Int, width: Dp, height: Dp, span: Span, editing: Boolean) {
     val appWidgetId = item.appWidgetId
     if (!item.ready || appWidgetId == null) return
     val app = LocalContext.current.applicationContext as LauncherApplication
     // Made again by a tap on the failed frame
     var generation by remember { mutableIntStateOf(0) }
     var view by remember { mutableStateOf<LauncherWidgetView?>(null) }
-    val info = remember(appWidgetId, generation) { app.widgets.info(appWidgetId) }
-    val owner = remember(item.packageName, item.profile, apps) {
-        app.apps.apps.value.of(item.profile).firstOrNull { it.key.packageName == item.packageName }
+    // Asked again when the apps change: loaded after the layout, or the provider's app updated
+    val appList by app.apps.apps.collectAsStateWithLifecycle()
+    val density = LocalDensity.current
+    val info = remember(appWidgetId, generation, appList) { app.widgets.info(appWidgetId) }
+    val owner = remember(item.packageName, item.profile, appList) {
+        appList.of(item.profile).firstOrNull { it.key.packageName == item.packageName }
     }
+    val plate = MaterialTheme.colorScheme.surfaceContainerHighest.toArgb()
     val label = remember(info) { info?.loadLabel(app.packageManager) ?: owner?.label.orEmpty() }
     val failed = info == null || view?.failed == true
     val frame = LocalWidgetFrame.current
@@ -110,13 +116,18 @@ fun HomeWidget(item: WidgetItem, page: Int, x: Int, y: Int, width: Dp, height: D
                     val shown = view?.takeIf { !failed && it.isLaidOut && it.width > 0 && it.height > 0 }
                     // The screen's copy from the long press while the widget still has that size (not ready yet only when
                     // the finger moved off at once); otherwise drawn anew (a copy now would hold the frame's handles)
+                    // A failed widget: a plate of its natural size (as a widget's own picture), held where the finger
+                    // holds it and landing as a widget
+                    val plateWidth = with(density) { inner.roundToPx() }
+                    val plateHeight = with(density) { innerHeight.roundToPx() }
                     val snapshot = shown?.let { view -> copied[0]?.takeIf { it.width == view.width && it.height == view.height } ?: snapshotOf(view) }
+                        ?: platePicture(plateWidth, plateHeight, plate)
                     // The picture's natural size against its size on screen (edit mode draws pages at 80 %)
-                    val natural = shown?.width?.toFloat() ?: bounds.width
+                    val natural = shown?.width?.toFloat() ?: plateWidth.toFloat()
                     val scale = if (bounds.width > 0f) natural / bounds.width else 1f
                     Drag(
                         item = item,
-                        entry = if (snapshot == null) owner else null,
+                        entry = null,
                         source = DragSource.PAGE,
                         grab = (press - bounds.topLeft) * scale,
                         startScale = 1f / scale,

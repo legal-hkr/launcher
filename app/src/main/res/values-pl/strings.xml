@@ -70,7 +70,7 @@
 
     <!-- Settings: home role, appearance, App drawer -->
     <string name="title_not_home">Inna aplikacja jest ekranem głównym</string>
-    <string name="desc_not_home">Przycisk ekranu głównego otwiera inną aplikację. Przestrzeń prywatna i skróty aplikacji nie działają.</string>
+    <string name="desc_not_home">Przycisk ekranu głównego otwiera inną aplikację. Skróty aplikacji, dodawanie z innych aplikacji i wstrzymywanie profilu służbowego nie działają.</string>
     <string name="button_set">Ustaw</string>
     <string name="title_default_home">Domyślny ekran główny</string>
     <string name="label_this_app">Ta aplikacja</string>
@@ -94,7 +94,7 @@
     <!-- Settings › Reset -->
     <string name="title_settings_reset">Resetowanie</string>
     <string name="desc_settings_reset_row">Przywróć ustawienia domyślne</string>
-    <string name="desc_settings_reset">Wszystkie ustawienia wrócą do domyślnych, a język będzie zgodny z systemem.</string>
+    <string name="desc_settings_reset">Ustawienia wrócą do domyślnych, a język będzie zgodny z systemem. Układ ekranu głównego zostanie bez zmian.</string>
     <string name="button_restore_defaults">Przywróć ustawienia domyślne</string>
     <string name="title_confirm_restore_defaults">Przywrócić ustawienia domyślne?</string>
     <string name="msg_confirm_restore_defaults">Wszystkie ustawienia wrócą do domyślnych, a język będzie zgodny z systemem.</string>
@@ -125,12 +125,6 @@
     <string name="desc_icons_shape">Kształt: %1$s</string>
     <string name="title_group_layout">Układ</string>
     <string name="title_group_behavior">Zachowanie</string>
-    <string name="title_columns">Kolumny</string>
-    <string name="title_rows">Rzędy</string>
-    <string name="title_icon_size">Rozmiar ikon</string>
-    <string name="label_small">Małe</string>
-    <string name="label_medium">Średnie</string>
-    <string name="label_large">Duże</string>
     <string name="title_labels">Etykiety</string>
     <string name="title_two_line_labels">Etykiety w dwóch wierszach</string>
     <string name="title_search_field">Pole wyszukiwania</string>
@@ -201,4 +195,7 @@
     <string name="title_show_default">Pokazać aplikację %1$s?</string>
     <string name="desc_show_default">%1$s jest znowu domyślną aplikacją. Jej ikona jest ukryta.</string>
     <string name="label_all_apps">Wszystkie</string>
+    <string name="title_grid">Siatka i rozmiar ikon</string>
+    <string name="label_grid_medium">4 × 5 (średnie)</string>
+    <string name="label_grid_small">5 × 6 (małe)</string>
 </resources>

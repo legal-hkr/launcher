@@ -217,4 +217,29 @@ class LayoutOpsTest {
         assertTrue(back.grid().pages[1].items.isEmpty())
         assertEquals(c, back.at(2, 0, 0))
     }
+
+    @Test
+    fun undoIntoAFullDockGoesToThePages() {
+        val dock = List(LayoutOps.DOCK_CAPACITY) { item("d$it") }
+        val (removed, what) = LayoutOps.remove(layout().copy(dock = dock), dock[2].id)
+        // Filled again meanwhile
+        val full = removed.copy(dock = removed.dock + item("other"))
+        val back = LayoutOps.undo(full, what!!)
+        assertEquals(LayoutOps.DOCK_CAPACITY, back.dock.size)
+        assertEquals(dock[2], back.at(0, 0, 0))
+    }
+
+    @Test
+    fun aDropOnACellTakenMeanwhileNeverOverlaps() {
+        val dragged = item("dragged")
+        val newcomer = item("new")
+        // The landing was worked out on an empty page; an app took that cell before the drop
+        val now = layout(4, 5, listOf(Placed(newcomer, 1, 1)))
+        val dropped = LayoutOps.dropOnPage(now, dragged, null, 0, Landing.Place(Cell(0, 1, 1))).layout
+        val items = dropped.grid().pages[0].items
+        assertEquals(2, items.size)
+        assertEquals(newcomer, dropped.at(0, 1, 1))
+        val placed = items.first { it.item == dragged }
+        assertFalse(placed.x == 1 && placed.y == 1)
+    }
 }

@@ -68,13 +68,29 @@ import sh.hnet.launcher.IconShape
 class PinRequestActivity : ComponentActivity() {
     private val app get() = application as LauncherApplication
 
+    private companion object {
+        const val SAVED_ID = "pin_widget_id"
+        const val SAVED_SPAN_X = "pin_widget_span_x"
+        const val SAVED_SPAN_Y = "pin_widget_span_y"
+        const val SAVED_ANSWER = "pin_widget_answer"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         app.apps.start()
         app.home.start()
+        // Recreated (a rotation, a process death) while the system asked for the bind permission
+        savedInstanceState?.takeIf { it.containsKey(SAVED_ID) }?.let { saved ->
+            restored = Restored(saved.getInt(SAVED_ID), Span(saved.getInt(SAVED_SPAN_X), saved.getInt(SAVED_SPAN_Y)))
+            if (saved.containsKey(SAVED_ANSWER)) restoredAnswer = saved.getBoolean(SAVED_ANSWER)
+        }
         val request = getSystemService(LauncherApps::class.java).getPinItemRequest(intent)
-        if (request == null || !request.isValid) return finish()
+        if (request == null || !request.isValid) {
+            // The request gone meanwhile: the id taken for it goes too
+            restored?.let { app.widgets.delete(it.appWidgetId) }
+            return finish()
+        }
         // The apps (whose profile it is) and the layout (where it goes) first: at a cold start they are being read
         lifecycleScope.launch {
             app.apps.apps.first { it.loaded }
@@ -84,6 +100,20 @@ class PinRequestActivity : ComponentActivity() {
     }
 
     private fun show(request: LauncherApps.PinItemRequest) {
+        restored?.let { saved ->
+            restored = null
+            val info = request.getAppWidgetProviderInfo(this)
+            val profile = info?.let { profileOf(it.profile) }
+            if (info == null || profile == null) {
+                app.widgets.delete(saved.appWidgetId)
+                return finish()
+            }
+            val pin = Pin.Widget(WidgetProvider(info, profile, info.profile), null, null, "")
+            pending = Pending(request, pin, saved.span, saved.appWidgetId, ::finish)
+            // The permission's answer came before the apps and the layout were read
+            restoredAnswer?.let { granted -> bound(granted) }
+            return
+        }
         val pin = when (request.requestType) {
             LauncherApps.PinItemRequest.REQUEST_TYPE_SHORTCUT -> request.shortcutInfo?.let { info ->
                 val profile = profileOf(info.userHandle) ?: return finish()
@@ -148,8 +178,26 @@ class PinRequestActivity : ComponentActivity() {
 
     private var pending: Pending? = null
 
+    /** The widget id and span a recreated activity was waiting with, until the apps and the layout are read. */
+    private class Restored(val appWidgetId: Int, val span: Span)
+
+    private var restored: Restored? = null
+    private var restoredAnswer: Boolean? = null
+
     private val bindLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        bound(result.resultCode == RESULT_OK)
+        val granted = result.resultCode == RESULT_OK
+        if (pending == null && restored != null) restoredAnswer = granted else bound(granted)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        (pending?.let { Restored(it.appWidgetId, it.span) } ?: restored)?.let { waiting ->
+            outState.putInt(SAVED_ID, waiting.appWidgetId)
+            outState.putInt(SAVED_SPAN_X, waiting.span.x)
+            outState.putInt(SAVED_SPAN_Y, waiting.span.y)
+            // The answer already given, while the apps and the layout are still being read
+            if (pending == null) restoredAnswer?.let { outState.putBoolean(SAVED_ANSWER, it) }
+        }
     }
 
     private fun bound(granted: Boolean) {

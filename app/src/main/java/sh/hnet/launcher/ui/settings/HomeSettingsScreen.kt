@@ -1,5 +1,6 @@
 package sh.hnet.launcher.ui.settings
 
+import sh.hnet.launcher.GridChoice
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.provider.Settings
@@ -26,11 +27,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
-import sh.hnet.launcher.COLUMN_CHOICES
-import sh.hnet.launcher.IconSize
 import sh.hnet.launcher.LauncherApplication
 import sh.hnet.launcher.R
-import sh.hnet.launcher.ROW_CHOICES
 import sh.hnet.launcher.apps.Browser
 import sh.hnet.launcher.layout.LayoutOps
 import sh.hnet.launcher.search.SearchEngine
@@ -55,7 +53,6 @@ fun HomeSettingsScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val layout by app.home.layout.collectAsStateWithLifecycle()
     val grid = layout?.let { LayoutOps.grid(it) }
-    val iconSize by preferences.iconSize.collectAsStateWithLifecycle(IconSize.MEDIUM)
     val labels by preferences.labels.collectAsStateWithLifecycle(true)
     val twoLines by preferences.twoLineLabels.collectAsStateWithLifecycle(false)
     val searchField by preferences.searchField.collectAsStateWithLifecycle(true)
@@ -74,17 +71,12 @@ fun HomeSettingsScreen(onBack: () -> Unit) {
     SettingsPage(title = stringResource(R.string.title_home_screen), onBack = onBack) {
         SettingsGroup(stringResource(R.string.title_group_layout)) {
             // The grid lives in the layout (it is rebuilt for a new size, LOGIKA [D1]): shown once the layout is read
+            // Columns, rows and the icon size as one choice (owner, 9 Dec 2026)
             if (grid != null) {
                 row { shapes ->
-                    ChoiceRow(shapes, stringResource(R.string.title_columns), COLUMN_CHOICES.map { it to it.toString() }, grid.columns) { app.home.resizeGrid(it, grid.rows) }
+                    val choices = listOf(GridChoice.MEDIUM to stringResource(R.string.label_grid_medium), GridChoice.SMALL to stringResource(R.string.label_grid_small))
+                    ChoiceRow(shapes, stringResource(R.string.title_grid), choices, GridChoice.of(grid.columns, grid.rows)) { app.home.resizeGrid(it.columns, it.rows) }
                 }
-                row { shapes ->
-                    ChoiceRow(shapes, stringResource(R.string.title_rows), ROW_CHOICES.map { it to it.toString() }, grid.rows) { app.home.resizeGrid(grid.columns, it) }
-                }
-            }
-            row { shapes ->
-                val sizes = listOf(IconSize.SMALL to stringResource(R.string.label_small), IconSize.MEDIUM to stringResource(R.string.label_medium), IconSize.LARGE to stringResource(R.string.label_large))
-                ChoiceRow(shapes, stringResource(R.string.title_icon_size), sizes, iconSize) { scope.launch { preferences.setIconSize(it) } }
             }
         }
         SettingsGroup(stringResource(R.string.title_group_behavior)) {

@@ -95,7 +95,7 @@ class WidgetFrame {
 
     class Actions(
         val describe: (WidgetItem) -> Triple<ResizeLimits, Boolean, String>?,
-        val resize: (WidgetItem, Int, Int, Int, Int) -> Unit,
+        val resize: (WidgetItem, Int, Int, Int, Int) -> Boolean,
         val reconfigure: (WidgetItem) -> Unit,
         val remove: (WidgetItem, String) -> Unit,
     )
@@ -249,19 +249,20 @@ fun WidgetFrameOverlay(frame: WidgetFrame, grid: Grid, pageIndex: Int, cellWidth
 private fun Handle(frame: WidgetFrame, widget: WidgetItem, grid: Grid, side: Side, cellWidth: Dp, cellHeight: Dp, modifier: Modifier, color: androidx.compose.ui.graphics.Color) {
     val currentGrid by rememberUpdatedState(grid)
     val start = remember { IntArray(4) }
-    fun finish() {
-        frame.resizing = null
-        if (frame.x != start[0] || frame.y != start[1] || frame.w != start[2] || frame.h != start[3]) {
-            frame.actions?.resize?.invoke(widget, frame.x, frame.y, frame.w, frame.h)
-        }
-    }
-    // Taken away (Home, Back): the widget keeps the cells it had
+    // Taken away (Home, Back), or the cells refused: the widget keeps the cells it had
     fun cancel() {
         frame.resizing = null
         frame.x = start[0]
         frame.y = start[1]
         frame.w = start[2]
         frame.h = start[3]
+    }
+    fun finish() {
+        if (frame.x == start[0] && frame.y == start[1] && frame.w == start[2] && frame.h == start[3]) {
+            frame.resizing = null
+            return
+        }
+        if (frame.actions?.resize?.invoke(widget, frame.x, frame.y, frame.w, frame.h) == true) frame.resizing = null else cancel()
     }
     Box(
         modifier

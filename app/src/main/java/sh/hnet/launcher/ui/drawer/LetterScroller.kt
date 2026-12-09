@@ -130,8 +130,10 @@ fun LetterScroller(state: LazyGridState, letters: List<LetterStart>, itemCount: 
                             try {
                             detectVerticalDragGestures(
                                 onDragStart = {
+                                    // From where the thumb stands; the list counts as at that place's letter, so a small
+                                    // move scrolls nothing until the letter changes
                                     dragFraction = listFraction()
-                                    scrolledTo = -1
+                                    scrolledTo = targetAt(dragFraction).second
                                     dragging = true
                                 },
                                 onDragEnd = {

@@ -1,5 +1,6 @@
 package sh.hnet.launcher.ui.home
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -124,7 +125,7 @@ private val HEADER_HEIGHT = 72.dp
 fun FolderPanel(
     folder: FolderItem,
     open: OpenFolder,
-    progress: Float,
+    progress: () -> Float,
     back: Float,
     blur: Boolean,
     iconSize: Dp,
@@ -151,12 +152,14 @@ fun FolderPanel(
     val lineHeight = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
     val cellHeight = maxOf(MIN_CELL_HEIGHT, iconSize + 6.dp + lineHeight + 16.dp)
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val scrim = MaterialTheme.colorScheme.scrim
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .imePadding()
             // Without blur the screen behind dims (the 32 % scrim); a tap outside the panel saves the name and closes
-            .background(if (blur) MaterialTheme.colorScheme.scrim.copy(alpha = 0f) else MaterialTheme.colorScheme.scrim.copy(alpha = SCRIM * progress.coerceIn(0f, 1f)))
+            // Drawn, not composed: the progress changes every frame
+            .drawBehind { if (!blur) drawRect(scrim.copy(alpha = SCRIM * progress().coerceIn(0f, 1f))) }
             .pointerInput(Unit) {
                 detectTapGestures {
                     save()
@@ -187,12 +190,13 @@ fun FolderPanel(
                 .onGloballyPositioned { geometry.panel = it.boundsInWindow() }
                 .graphicsLayer {
                     // Grows from the folder's icon (SPEC §8.3, §17), shrinks toward it with Back
-                    val p = progress.coerceIn(0f, 1f)
+                    val now = progress()
+                    val p = now.coerceIn(0f, 1f)
                     val from = open.icon.width / widthPx
-                    val s = (from + (1f - from) * progress) * (1f - 0.1f * back)
+                    val s = (from + (1f - from) * now) * (1f - 0.1f * back)
                     scaleX = s
                     scaleY = s
-                    val shift = (open.icon.center - panelCenter) * (1f - progress)
+                    val shift = (open.icon.center - panelCenter) * (1f - now)
                     translationX = shift.x
                     translationY = shift.y
                     alpha = p

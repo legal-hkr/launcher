@@ -1,7 +1,9 @@
 package sh.hnet.launcher
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -10,7 +12,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import sh.hnet.launcher.search.SearchEngine
 
-private val Context.settings by preferencesDataStore("settings")
+// A damaged file starts over with the defaults instead of failing every read (the home screen would never start)
+private val Context.settings by preferencesDataStore("settings", corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() })
 
 /** Choices the user made in the UI that outlive the process (app-private, not backed up by the system). Every stage adds its settings here. */
 class Preferences(private val context: Context) {
@@ -47,13 +50,6 @@ class Preferences(private val context: Context) {
 
     suspend fun setWallpaperScroll(enabled: Boolean) {
         context.settings.edit { it[WALLPAPER_SCROLL] = enabled }
-    }
-
-    /** Settings › Home screen › Icon size (SPEC §4.2): medium by default. */
-    val iconSize: Flow<IconSize> = context.settings.data.map { IconSize.of(it[ICON_SIZE]) }.distinctUntilChanged()
-
-    suspend fun setIconSize(size: IconSize) {
-        context.settings.edit { it[ICON_SIZE] = size.key }
     }
 
     /** Settings › Icons › Shape (SPEC §4.2): the circle by default. */
@@ -117,7 +113,17 @@ class Preferences(private val context: Context) {
     }
 
     /** Restore defaults (Settings › Reset): every setting of this store back to its default. */
-    suspend fun restoreDefaults() = context.settings.edit { it.clear() }
+    suspend fun restoreDefaults() = context.settings.edit { prefs ->
+        // What the launcher keeps for itself isn't a setting: the defaults' card answered stays answered, the widget
+        // note seen stays seen
+        val observed = prefs[DEFAULTS_OBSERVED]
+        val seen = prefs[DUPLICATES_SEEN]
+        val bound = prefs[WIDGET_BOUND]
+        prefs.clear()
+        observed?.let { prefs[DEFAULTS_OBSERVED] = it }
+        seen?.let { prefs[DUPLICATES_SEEN] = it }
+        bound?.let { prefs[WIDGET_BOUND] = it }
+    }
 
     private companion object {
         val SEARCH_ENGINE = stringPreferencesKey("search_engine")
@@ -125,7 +131,6 @@ class Preferences(private val context: Context) {
         val KEYBOARD_AT_ONCE = booleanPreferencesKey("keyboard_at_once")
         val NEW_APPS = booleanPreferencesKey("new_apps")
         val WALLPAPER_SCROLL = booleanPreferencesKey("wallpaper_scroll")
-        val ICON_SIZE = stringPreferencesKey("icon_size")
         val ICON_SHAPE = stringPreferencesKey("icon_shape")
         val LABELS = booleanPreferencesKey("labels")
         val TWO_LINE_LABELS = booleanPreferencesKey("two_line_labels")
@@ -137,19 +142,19 @@ class Preferences(private val context: Context) {
     }
 }
 
-/** The grid's choices (SPEC §15.2). */
-val COLUMN_CHOICES = listOf(4, 5, 6)
-val ROW_CHOICES = listOf(5, 6, 7)
-
-/** The icon sizes (SPEC §4.2): small 48 dp, medium 56 dp, large 64 dp, each capped by the cell. */
-enum class IconSize(val key: String, val dp: Int) {
-    SMALL("small", 48),
-    MEDIUM("medium", 56),
-    LARGE("large", 64),
+/**
+ * The grid and its icon size, one choice (owner, 9 Dec 2026: columns and rows set apart made some widgets render
+ * badly, their cells too far from what they're made for): 4 × 5 with medium icons (56 dp) by default, 5 × 6 with small
+ * ones (48 dp); the icons capped by the cell. The grid lives in the layout, so the choice is read from it.
+ */
+enum class GridChoice(val columns: Int, val rows: Int, val iconDp: Int) {
+    MEDIUM(4, 5, 56),
+    SMALL(5, 6, 48),
     ;
 
     companion object {
-        fun of(key: String?): IconSize = entries.firstOrNull { it.key == key } ?: MEDIUM
+        /** The choice of a grid; any other grid (an older layout) counts as the nearest. */
+        fun of(columns: Int, rows: Int): GridChoice = entries.firstOrNull { it.columns == columns && it.rows == rows } ?: if (columns >= SMALL.columns) SMALL else MEDIUM
     }
 }
 

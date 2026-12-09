@@ -83,7 +83,7 @@ data class DefaultApps(val phone: String?, val sms: String?, val browser: String
  * another app is the default (SPEC §13.4) – packages of the personal profile. [signature] names the defaults: "Not
  * now" lasts until it changes.
  */
-class Duplicates(val signature: String, val defaults: List<String>, val duplicates: List<String>, val replacing: List<String>)
+class Duplicates(val signature: String, val defaults: List<String>, val duplicates: List<String>, val replacing: List<String>, val labels: Map<String, String> = emptyMap())
 
 /** The default browser (SPEC §9.6): its [label] from the system, and whether it takes searches (`ACTION_WEB_SEARCH`). */
 data class Browser(val packageName: String, val label: String, val searches: Boolean)
@@ -391,6 +391,7 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
 
     /** Whether [packageName] is installed in [profile] at all (the layout drops what isn't, LOGIKA §14.2); true when unsure. */
     suspend fun isInstalled(packageName: String, profile: Profile): Boolean = withContext(worker) {
+        if (profile in guessed) return@withContext true
         val user = _apps.value.users[profile] ?: return@withContext true
         try {
             launcherApps.getApplicationInfo(packageName, 0, user)
@@ -455,6 +456,15 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
             defaults = kinds.mapNotNull { it.first }.distinct(),
             duplicates = byKind.flatMap { it.second }.distinct(),
             replacing = byKind.filter { it.second.isNotEmpty() }.mapNotNull { it.first }.distinct(),
+            // A default without a launcher icon of its own still has a name
+            labels = kinds.mapNotNull { it.first }.distinct().associateWith { name ->
+                try {
+                    val info = pm.getApplicationInfo(name, PackageManager.ApplicationInfoFlags.of(0))
+                    pm.getApplicationLabel(info).toString()
+                } catch (_: PackageManager.NameNotFoundException) {
+                    name
+                }
+            },
         )
     }
 
@@ -473,23 +483,34 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
 
     /** The profiles the launcher shows, by type: the main user, a work profile, Private Space (only with its permission, stage 5). */
     private fun profiles(): Map<Profile, UserHandle> {
-        val found = launcherApps.profiles.mapNotNull { user -> profileOf(user)?.let { it to user } }
+        val found = launcherApps.profiles.mapNotNull { user -> profileOf(user)?.let { (profile, known) -> Triple(profile, user, known) } }
         // One profile per type; a guessed work profile never pushes out a known one
-        return found.groupBy({ it.first }, { it.second }).mapValues { (_, users) -> users.first() }
+        val chosen = found.sortedByDescending { it.third }.groupBy { it.first }.mapValues { (_, users) -> users.first() }
+        guessed = chosen.filterValues { !it.third }.keys
+        return chosen.mapValues { it.value.second }
     }
 
-    private fun profileOf(user: UserHandle): Profile? {
-        if (user == Process.myUserHandle()) return Profile.MAIN
+    /**
+     * Profiles taken for work profiles without their type (not the home app): possibly another kind (a clone), so
+     * nothing of them is concluded uninstalled.
+     */
+    @Volatile
+    var guessed: Set<Profile> = emptySet()
+        private set
+
+    /** The user's profile type, and whether it was known rather than guessed. */
+    private fun profileOf(user: UserHandle): Pair<Profile, Boolean>? {
+        if (user == Process.myUserHandle()) return Profile.MAIN to true
         val type = try {
             launcherApps.getLauncherUserInfo(user)?.userType
         } catch (_: SecurityException) {
             null
         }
         return when (type) {
-            UserManager.USER_TYPE_PROFILE_PRIVATE -> Profile.PRIVATE
-            UserManager.USER_TYPE_PROFILE_MANAGED -> Profile.WORK
+            UserManager.USER_TYPE_PROFILE_PRIVATE -> Profile.PRIVATE to true
+            UserManager.USER_TYPE_PROFILE_MANAGED -> Profile.WORK to true
             // Without the details (not the home app yet), the other profiles a launcher sees are work profiles
-            null -> Profile.WORK
+            null -> Profile.WORK to false
             // A clone profile and others: not shown (LOGIKA §3.1)
             else -> null
         }
