@@ -293,6 +293,60 @@ object LayoutOps {
         return grid.copy(pages = kept.map { grid.pages[it] }) to { old -> (kept.count { it <= old } - 1).coerceAtLeast(0) }
     }
 
+    // The drawer's folders (SPEC §6.7): per profile, independent of the home screen, apps only; an app is in at most
+    // one, and a folder left with one app goes (the app is loose in the drawer again)
+
+    /** The drawer folder [id] in [profile]. */
+    fun drawerFolder(layout: Layout, profile: Profile, id: Long): FolderItem? = layout.drawerFolders[profile]?.firstOrNull { it.id == id }
+
+    /** The apps of [profile] inside its drawer folders. */
+    fun inDrawerFolders(layout: Layout, profile: Profile): Set<AppKey> =
+        layout.drawerFolders[profile].orEmpty().flatMap { folder -> folder.items.mapNotNull { (it as? AppItem)?.app } }.toSet()
+
+    private fun withDrawerFolders(layout: Layout, profile: Profile, folders: List<FolderItem>): Layout {
+        val kept = folders.filter { it.items.size >= 2 }
+        return layout.copy(drawerFolders = if (kept.isEmpty()) layout.drawerFolders - profile else layout.drawerFolders + (profile to kept))
+    }
+
+    /** [app] out of its drawer folder in [profile], loose in the drawer again. */
+    fun drawerTakeOut(layout: Layout, profile: Profile, app: AppKey): Layout {
+        val folders = layout.drawerFolders[profile] ?: return layout
+        return withDrawerFolders(layout, profile, folders.map { folder -> folder.copy(items = folder.items.filter { (it as? AppItem)?.app != app }) })
+    }
+
+    /**
+     * [app] dropped on the loose app [target] in the drawer of [profile] (SPEC §6.7): a new drawer folder [folderId]
+     * named [name] with both, in that order; [ids] are the items' ids. [app] leaves a drawer folder it was in.
+     */
+    fun drawerMerge(layout: Layout, profile: Profile, target: AppKey, app: AppKey, folderId: Long, ids: Pair<Long, Long>, name: String): Layout {
+        if (target == app) return layout
+        // Both out of any folder they were in (a folder not shown, with one app left installed, still holds it)
+        val base = drawerTakeOut(drawerTakeOut(layout, profile, app), profile, target)
+        val folder = FolderItem(folderId, name, listOf(AppItem(ids.first, target), AppItem(ids.second, app)))
+        return withDrawerFolders(base, profile, base.drawerFolders[profile].orEmpty() + folder)
+    }
+
+    /** [app] dropped on the drawer folder [id] of [profile]: at its end (from another folder it leaves that one). */
+    fun drawerAdd(layout: Layout, profile: Profile, id: Long, app: AppKey, itemId: Long): Layout {
+        if (drawerFolder(layout, profile, id)?.items?.any { (it as? AppItem)?.app == app } == true) return layout
+        val base = drawerTakeOut(layout, profile, app)
+        // Taking it out may have dissolved the target (a folder of two it belonged to): then nothing to add to
+        val folders = base.drawerFolders[profile].orEmpty()
+        if (folders.none { it.id == id }) return layout
+        return withDrawerFolders(base, profile, folders.map { if (it.id == id) it.copy(items = it.items + AppItem(itemId, app)) else it })
+    }
+
+    fun drawerRename(layout: Layout, profile: Profile, id: Long, name: String): Layout =
+        withDrawerFolders(layout, profile, layout.drawerFolders[profile].orEmpty().map { if (it.id == id) it.copy(name = name) else it })
+
+    fun drawerReorder(layout: Layout, profile: Profile, id: Long, item: Long, index: Int): Layout =
+        withDrawerFolders(layout, profile, layout.drawerFolders[profile].orEmpty().map { folder ->
+            if (folder.id != id) return@map folder
+            val moving = folder.items.firstOrNull { it.id == item } ?: return@map folder
+            val rest = folder.items.filter { it.id != item }
+            folder.copy(items = rest.toMutableList().apply { add(index.coerceIn(0, rest.size), moving) })
+        })
+
     /** Pages left empty go, except the first (SPEC §4.1). */
     fun dropEmptyPages(grid: Grid): Grid {
         val kept = grid.pages.filterIndexed { index, page -> index == 0 || page.items.isNotEmpty() }

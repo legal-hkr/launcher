@@ -44,6 +44,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import sh.hnet.launcher.layout.AppItem
+import sh.hnet.launcher.apps.AppKey
 import sh.hnet.launcher.layout.FolderItem
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
@@ -180,8 +181,9 @@ fun HomeScreen(
     var folderBack by remember { mutableFloatStateOf(0f) }
     val folderGeometry = remember { FolderGeometry() }
     val folderSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    fun openFolderAt(folder: FolderItem, bounds: Rect, docked: Boolean) {
-        openFolder = OpenFolder(folder.id, bounds, docked)
+    val drawerTargets = remember { DrawerTargets() }
+    fun openFolderAt(folder: FolderItem, bounds: Rect, docked: Boolean, drawerProfile: Profile? = null) {
+        openFolder = OpenFolder(folder.id, bounds, docked, drawerProfile)
         scope.launch { folderProgress.animateTo(1f, folderSpec) }
     }
     fun closeFolder() {
@@ -277,6 +279,11 @@ fun HomeScreen(
         snapshotFlow { drawer.isOpen || drag.drag?.source == DragSource.DRAWER }.collect { open ->
             if (!open) {
                 backProgress = 0f
+                // A drawer folder's panel goes with the drawer
+                if (openFolder?.drawer != null && drag.drag?.source != DragSource.FOLDER) {
+                    openFolder = null
+                    folderProgress.snapTo(0f)
+                }
                 resetWhenHidden = false
                 // Nothing typed is kept (SPEC §9.6)
                 query.clearText()
@@ -304,16 +311,6 @@ fun HomeScreen(
         }
     }
     val backCommit = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    // The open folder's Back: the panel shrinks toward its icon with the gesture (SPEC §8.3)
-    PredictiveBackHandler(enabled = openFolder != null && !drawer.isOpen) { events ->
-        try {
-            events.collect { folderBack = it.progress }
-            closeFolder()
-        } catch (e: CancellationException) {
-            folderBack = 0f
-            throw e
-        }
-    }
     // Edit mode's Back: the page grows from 80 % toward 85 % with the gesture, then the mode ends (SPEC §7.1)
     PredictiveBackHandler(enabled = editing && !drawer.isOpen) { events ->
         try {
@@ -329,6 +326,18 @@ fun HomeScreen(
             drawer.close(backCommit)
         } catch (e: CancellationException) {
             backProgress = 0f
+            throw e
+        }
+    }
+    // The open folder's Back: the panel shrinks toward its icon with the gesture (SPEC §8.3)
+    // Registered after the drawer's: over a drawer folder, Back closes the folder first
+    // Only while it is open, not while it closes: the next Back is the drawer's
+    PredictiveBackHandler(enabled = openFolder != null && folderProgress.targetValue > 0f) { events ->
+        try {
+            events.collect { folderBack = it.progress }
+            closeFolder()
+        } catch (e: CancellationException) {
+            folderBack = 0f
             throw e
         }
     }
@@ -506,28 +515,44 @@ fun HomeScreen(
     fun gridFor(page: Int): Grid? = grid?.let { if (page >= it.pages.size) it.copy(pages = it.pages + Page()) else it }
     fun targetAt(finger: Offset): DropTarget {
         val dragged = drag.drag ?: return DropTarget.None
-        if (dragged.source == DragSource.DRAWER && drawer.isOpen) {
-            // Past the sheet's top edge the sheet slides away and the drag goes on over the home screen (SPEC §6.6)
-            if (finger.y < sheetTopPx && drawer.progress >= 1f) drawer.close()
-            return DropTarget.None
-        }
         // The drop targets first: they stand over everything, the panel too
         drag.buttons.entries.firstOrNull { it.value.contains(finger) }?.let { return DropTarget.Button(it.key) }
         if (dragged.source == DragSource.FOLDER && openFolder != null && folderProgress.targetValue > 0f) {
             // Over the panel: a place in its grid (SPEC §8.3: reorder), counted without the dragged item; out of it,
             // the panel closes and the drag goes on over the home screen
             if (folderGeometry.panel.contains(finger)) {
-                val count = layout?.let { LayoutOps.folder(it, openFolder!!.id) }?.items?.count { it.id != dragged.item?.id } ?: 0
+                val open = openFolder!!
+                val folder = layout?.let { current -> open.drawer?.let { LayoutOps.drawerFolder(current, it, open.id) } ?: LayoutOps.folder(current, open.id) }
+                val count = folder?.items?.count { it.id != dragged.item?.id } ?: 0
                 return DropTarget.FolderSlot(folderGeometry.slotAt(finger, count))
             }
             closeFolder()
         }
+        // Only with the sheet fully up: while a drag slides it away, the finger is over the home screen already
+        if ((dragged.source == DragSource.DRAWER || dragged.drawerFolder != null) && drawer.isOpen && drawer.progress >= 1f) {
+            // Past the sheet's top edge the sheet slides away and the drag goes on over the home screen (SPEC §6.6)
+            if (finger.y < sheetTopPx && drawer.progress >= 1f) {
+                drawer.close()
+                return DropTarget.None
+            }
+            // Over the sheet: the middle of a loose app or a drawer folder takes the app (SPEC §6.7), in its profile
+            // (from the list or a drawer folder, not from the recent row or results)
+            val key = dragged.entry?.key ?: return DropTarget.Sheet
+            if (!dragged.listed && dragged.drawerFolder == null) return DropTarget.Sheet
+            val previous = drag.target as? DropTarget.DrawerMerge
+            val target = drawerTargets.at(
+                finger,
+                radius = { geometry.iconPx * MERGE_RADIUS * (if (previous?.target == it) MERGE_HOLD else 1f) },
+                accept = { it != key && (it !is AppKey || it.profile == key.profile) },
+            ) ?: return DropTarget.Sheet
+            return if (previous?.target == target) previous else DropTarget.DrawerMerge(target, false)
+        }
         val dockItems = layout?.dock.orEmpty()
         // A folder is never put into another (SPEC §8.3); an app or a shortcut may join an icon or a folder
-        val merges = dragged.item !is FolderItem
+        val merges = dragged.homeItem !is FolderItem
         val mergeRadius = geometry.iconPx * MERGE_RADIUS
         if (!editing && geometry.dock.inflate(DOCK_SLACK_PX).contains(finger)) {
-            val others = dockItems.filter { it.id != dragged.item?.id }
+            val others = dockItems.filter { it.id != dragged.homeItem?.id }
             if (merges && others.isNotEmpty()) {
                 // The middle of a dock icon as the dock draws it now (with the gap, if open): a folder there, also in a
                 // full dock; held a little further once there, so the icons don't move in and out under the finger
@@ -559,7 +584,7 @@ fun HomeScreen(
         val y = ((finger.y - area.top) / (area.height / current.rows)).toInt().coerceIn(0, current.rows - 1)
         if (merges) {
             // The middle of an icon or a folder on the page (SPEC §8.1): a folder there
-            val under = current.pages.getOrNull(pager.currentPage)?.items?.firstOrNull { it.covers(x, y) && it.item.id != dragged.item?.id }
+            val under = current.pages.getOrNull(pager.currentPage)?.items?.firstOrNull { it.covers(x, y) && it.item.id != dragged.homeItem?.id }
             if (under != null && under.spanX == 1 && under.spanY == 1 && (under.item is AppItem || under.item is FolderItem)) {
                 val scale = if (geometry.page.height > 0f) area.height / geometry.page.height else 1f
                 val cellWidth = area.width / current.columns
@@ -577,7 +602,7 @@ fun HomeScreen(
         if (previous != null && previous.page == pager.currentPage && previous.x == x && previous.y == y) return previous
         // A free cell is the landing at once (nothing has to move); a taken one waits for the rest (LOGIKA §11.5)
         val page = pager.currentPage
-        val free = gridFor(page)?.let { LayoutOps.fits(LayoutOps.occupancy(it, page, dragged.item?.id), x, y, 1, 1) } == true
+        val free = gridFor(page)?.let { LayoutOps.fits(LayoutOps.occupancy(it, page, dragged.homeItem?.id), x, y, 1, 1) } == true
         return DropTarget.Cell(page, x, y, if (free) Landing.Place(sh.hnet.launcher.layout.Cell(page, x, y)) else null)
     }
     // A rest of 150 ms on a cell decides where the item lands; passing over cells moves nothing (LOGIKA §11.5)
@@ -589,11 +614,17 @@ fun HomeScreen(
         if (drag.target == cell) drag.target = cell.copy(landing = GridSolver.land(pageGrid, cell.page, 1, 1, cell.x, cell.y, drag.drag?.item?.id))
     }
     // A rest of 150 ms on an icon's middle makes it a folder target (LOGIKA §12.2): crossing icons makes no folders
-    val mergingOn = (drag.target as? DropTarget.Merge)?.takeIf { !it.ready }
+    val mergingOn = drag.target.takeIf { (it is DropTarget.Merge && !it.ready) || (it is DropTarget.DrawerMerge && !it.ready) }
     LaunchedEffect(mergingOn) {
         val merge = mergingOn ?: return@LaunchedEffect
         delay(REST_MS)
-        if (drag.target == merge) drag.target = merge.copy(ready = true)
+        if (drag.target == merge) {
+            drag.target = when (merge) {
+                is DropTarget.Merge -> merge.copy(ready = true)
+                is DropTarget.DrawerMerge -> merge.copy(ready = true)
+                else -> merge
+            }
+        }
     }
     // At a side edge for 500 ms the page turns, again every 500 ms; past the last page a new empty one (LOGIKA §11.6)
     val edge = (drag.target as? DropTarget.Edge)?.side
@@ -658,13 +689,32 @@ fun HomeScreen(
                 DragSource.DRAWER -> false
                 DragSource.FOLDER -> openFolder != null && folderProgress.targetValue > 0f
             }
+            // Hidden by the item's own id: a drawer folder's cell is waited for too
             return if (visible) settle(dragged.origin, if (dragged.source == DragSource.PAGE) pageScale else 1f, dragged.item?.id) else settle(null, drag.liftScale, dragged.item?.id)
         }
         if (!dropped) return@end back()
+        val key = dragged.entry?.key
+        val fromDrawerFolder = dragged.drawerFolder
         when (val target = drag.target) {
+            is DropTarget.DrawerMerge -> if (key != null && target.ready) {
+                when (val into = target.target) {
+                    is AppKey -> app.home.drawerMerge(key.profile, into, key)
+                    is Long -> app.home.drawerAdd(key.profile, into, key)
+                }
+                val center = drawerTargets.centers[target.target]
+                settle(center?.let { it - Offset(geometry.iconPx * MERGED_SCALE / 2, geometry.iconPx * MERGED_SCALE / 2) }, MERGED_SCALE, null)
+            } else {
+                // Out of a drawer folder's panel over the drawer: the app is loose in the drawer again
+                if (key != null && fromDrawerFolder != null) app.home.drawerTakeOut(fromDrawerFolder, key)
+                back()
+            }
+            DropTarget.Sheet -> {
+                if (key != null && fromDrawerFolder != null) app.home.drawerTakeOut(fromDrawerFolder, key)
+                back()
+            }
             is DropTarget.Button -> when (target.button) {
                 TargetButton.REMOVE -> {
-                    dragged.item?.let { removedFromHome(it.id, dragged.entry?.label ?: (it as? FolderItem)?.name.orEmpty()) }
+                    dragged.homeItem?.let { removedFromHome(it.id, dragged.entry?.label ?: (it as? FolderItem)?.name.orEmpty()) }
                     settle(null, drag.liftScale, null)
                 }
                 TargetButton.INFO -> {
@@ -678,8 +728,8 @@ fun HomeScreen(
             }
             is DropTarget.Cell -> {
                 // Dropped before the rest decided: decided now
-                val landing = target.landing ?: gridFor(target.page)?.let { GridSolver.land(it, target.page, 1, 1, target.x, target.y, dragged.item?.id) }
-                val result = (landing as? Landing.Place)?.let { app.home.dropOnPage(dragged.item, dragged.entry?.key, target.page, it) }
+                val landing = target.landing ?: gridFor(target.page)?.let { GridSolver.land(it, target.page, 1, 1, target.x, target.y, dragged.homeItem?.id) }
+                val result = (landing as? Landing.Place)?.let { app.home.dropOnPage(dragged.homeItem, dragged.entry?.key, target.page, it) }
                 if (landing is Landing.Place && result != null) {
                     // A drop on the page past the last one makes it real: it stays until the screen shows that layout
                     if (target.page >= (grid?.pages?.size ?: 0)) extraUntil = app.home.layout.value
@@ -692,7 +742,7 @@ fun HomeScreen(
             }
             is DropTarget.Dock -> {
                 val index = target.index
-                val result = index?.let { app.home.dropInDock(dragged.item, dragged.entry?.key, it, pager.currentPage) }
+                val result = index?.let { app.home.dropInDock(dragged.homeItem, dragged.entry?.key, it, pager.currentPage) }
                 if (index != null && result != null) {
                     showPageOnceApplied(result.first)
                     val count = (app.home.layout.value?.dock?.size ?: 1)
@@ -704,8 +754,8 @@ fun HomeScreen(
             // Dropped on an icon before the rest: as a plain drop at its place (the icon moves out of the way)
             is DropTarget.Merge -> if (!target.ready) {
                 if (target.page != null) {
-                    val landing = gridFor(target.page)?.let { GridSolver.land(it, target.page, 1, 1, target.x, target.y, dragged.item?.id) }
-                    val result = (landing as? Landing.Place)?.let { app.home.dropOnPage(dragged.item, dragged.entry?.key, target.page, it) }
+                    val landing = gridFor(target.page)?.let { GridSolver.land(it, target.page, 1, 1, target.x, target.y, dragged.homeItem?.id) }
+                    val result = (landing as? Landing.Place)?.let { app.home.dropOnPage(dragged.homeItem, dragged.entry?.key, target.page, it) }
                     if (landing is Landing.Place && result != null) {
                         showPageOnceApplied(result.first)
                         settle(cellIcon(landing.cell.x, landing.cell.y, pageScale), pageScale, result.second)
@@ -713,7 +763,7 @@ fun HomeScreen(
                         back()
                     }
                 } else {
-                    val result = app.home.dropInDock(dragged.item, dragged.entry?.key, target.x, pager.currentPage)
+                    val result = app.home.dropInDock(dragged.homeItem, dragged.entry?.key, target.x, pager.currentPage)
                     if (result != null) {
                         showPageOnceApplied(result.first)
                         settle(dockIcon(target.x, app.home.layout.value?.dock?.size ?: 1), 1f, result.second)
@@ -726,10 +776,10 @@ fun HomeScreen(
                 val to = if (target.page != null) {
                     current(target.target)?.let { cellIcon(it.x, it.y, pageScale) }
                 } else {
-                    val index = layout?.dock?.filter { it.id != dragged.item?.id }?.indexOfFirst { it.id == target.target } ?: -1
-                    if (index >= 0) dockIcon(index, (layout?.dock?.count { it.id != dragged.item?.id } ?: 1)) else null
+                    val index = layout?.dock?.filter { it.id != dragged.homeItem?.id }?.indexOfFirst { it.id == target.target } ?: -1
+                    if (index >= 0) dockIcon(index, (layout?.dock?.count { it.id != dragged.homeItem?.id } ?: 1)) else null
                 }
-                val result = app.home.merge(dragged.item, dragged.entry?.key, target.target, pager.currentPage)
+                val result = app.home.merge(dragged.homeItem, dragged.entry?.key, target.target, pager.currentPage)
                 if (result != null) {
                     showPageOnceApplied(result.first)
                     // Into the folder: it flies there and shrinks to a preview's size; a new folder shows once it is in,
@@ -744,7 +794,7 @@ fun HomeScreen(
                 val item = dragged.item
                 // Only into a panel still open (Back or Home may have closed it under the finger)
                 if (folderId != null && item != null && folderProgress.targetValue > 0f) {
-                    app.home.reorder(folderId, item.id, target.index)
+                    if (fromDrawerFolder != null) app.home.drawerReorder(fromDrawerFolder, folderId, item.id, target.index) else app.home.reorder(folderId, item.id, target.index)
                     val cell = folderGeometry.cellAt(target.index)
                     val to = Offset(cell.center.x - geometry.iconPx / 2, cell.top + (cell.height - geometry.iconPx - geometry.gapPx - geometry.labelPx) / 2)
                     settle(to, 1f, item.id)
@@ -910,13 +960,18 @@ fun HomeScreen(
                     // The sheet takes every touch on it: nothing reaches the home screen under it
                     .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) }),
             ) {
-                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp) {
+                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalDrawerTargets provides drawerTargets, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp) {
                     AppDrawer(
                         drawer = drawer,
                         columns = columns,
                         query = query,
                         // Private Space comes with stage 5, as a tile of its own
                         apps = appList.apps - Profile.PRIVATE,
+                        // Under a drawer folder's panel the sheet blurs as the home screen does under a folder
+                        modifier = Modifier.graphicsLayer {
+                            val radius = if (blur && openFolder?.drawer != null) folderProgress.value.coerceIn(0f, 1f) * folderBlurPx else 0f
+                            renderEffect = if (radius >= 1f) BlurEffect(radius, radius, TileMode.Decal) else null
+                        },
                         paused = appList.paused,
                         recent = recent,
                         keyboardAtOnce = keyboardAtOnce,
@@ -929,6 +984,8 @@ fun HomeScreen(
                         onOpenShortcut = openShortcut,
                         onWeb = openWeb,
                         onPause = pauseProfile,
+                        drawerFolders = layout?.drawerFolders.orEmpty(),
+                        onOpenFolder = { folder, bounds, profile -> openFolderAt(folder, bounds, docked = false, drawerProfile = profile) },
                     )
                 }
             }
@@ -936,7 +993,7 @@ fun HomeScreen(
 
         // The open folder over the home screen (SPEC §8.3); gone when it dissolved (one app left)
         openFolder?.let { open ->
-            val folder = layout?.let { LayoutOps.folder(it, open.id) }
+            val folder = layout?.let { current -> open.drawer?.let { LayoutOps.drawerFolder(current, it, open.id) } ?: LayoutOps.folder(current, open.id) }
             if (folder == null) {
                 if (drag.drag?.source != DragSource.FOLDER) {
                     // Dissolved under the open panel (its second-to-last app removed): the blur goes with it
@@ -955,11 +1012,12 @@ fun HomeScreen(
                         back = folderBack,
                         blur = blur,
                         iconSize = iconSize,
-                        bottomLimit = geometry.dock.top - with(density) { 16.dp.toPx() },
+                        // Over the drawer the whole height; on the home screen above the dock
+                        bottomLimit = if (open.drawer != null) windowInfo.containerSize.height.toFloat() else geometry.dock.top - with(density) { 16.dp.toPx() },
                         geometry = folderGeometry,
                         apps = { appList.find(it) },
                         onOpen = { entry, bounds -> openApp(entry, bounds, false) },
-                        onRename = { app.home.rename(folder.id, it) },
+                        onRename = { name -> open.drawer?.let { app.home.drawerRename(it, folder.id, name) } ?: app.home.rename(folder.id, name) },
                         onClose = ::closeFolder,
                     )
                 }

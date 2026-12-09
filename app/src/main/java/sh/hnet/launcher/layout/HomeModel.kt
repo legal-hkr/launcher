@@ -148,6 +148,44 @@ class HomeModel(
         _layout.value?.let { set(LayoutOps.reorder(it, id, item, index)) }
     }
 
+    /** [app] dropped on the loose app [target] in the drawer of [profile] (SPEC §6.7): a new drawer folder; its id. */
+    fun drawerMerge(profile: Profile, target: AppKey, app: AppKey): Long? {
+        var layout = _layout.value ?: return null
+        val ids = LongArray(3) { LayoutOps.newId(layout).let { (counted, id) -> layout = counted; id } }
+        val name = categoryName(apps.apps.value.find(target), apps.apps.value.find(app))
+        set(LayoutOps.drawerMerge(layout, profile, target, app, ids[0], ids[1] to ids[2], name))
+        return ids[0]
+    }
+
+    /** [app] dropped on the drawer folder [id] of [profile]. */
+    fun drawerAdd(profile: Profile, id: Long, app: AppKey) {
+        val current = _layout.value ?: return
+        val (layout, itemId) = LayoutOps.newId(current)
+        val after = LayoutOps.drawerAdd(layout, profile, id, app, itemId)
+        if (after !== layout) set(after)
+    }
+
+    /** [app] out of its drawer folder, loose in the drawer again. */
+    fun drawerTakeOut(profile: Profile, app: AppKey) {
+        _layout.value?.let { set(LayoutOps.drawerTakeOut(it, profile, app)) }
+    }
+
+    fun drawerRename(profile: Profile, id: Long, name: String) {
+        _layout.value?.let { set(LayoutOps.drawerRename(it, profile, id, name.trim())) }
+    }
+
+    fun drawerReorder(profile: Profile, id: Long, item: Long, index: Int) {
+        _layout.value?.let { set(LayoutOps.drawerReorder(it, profile, id, item, index)) }
+    }
+
+    /** The two apps' common category as the system names it, or empty (SPEC §8.4). */
+    private fun categoryName(a: AppEntry?, b: AppEntry?): String {
+        val first = a?.info?.applicationInfo?.category
+        val second = b?.info?.applicationInfo?.category
+        if (first == null || first != second || first == ApplicationInfo.CATEGORY_UNDEFINED) return ""
+        return ApplicationInfo.getCategoryTitle(context, first)?.toString().orEmpty()
+    }
+
     /**
      * A new folder's name (SPEC §8.4): the category of the two apps as the system knows it, in its language ("Social"
      * / "Społecznościowe"), when both have the same one; otherwise empty.

@@ -374,7 +374,13 @@ private fun HomeItem(
 @Composable
 private fun MergeHalo(id: Long, iconSize: Dp) {
     val drag = LocalDragController.current.state
-    val active = drag.active && (drag.target as? DropTarget.Merge)?.let { it.target == id && it.ready } == true
+    MergeHalo(drag.active && (drag.target as? DropTarget.Merge)?.let { it.target == id && it.ready } == true, iconSize)
+}
+
+/** The halo itself, [active] while a drop here would make or join a folder (also the drawer's cells). */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun MergeHalo(active: Boolean, iconSize: Dp) {
     val scale by animateFloatAsState(if (active) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "merge")
     if (scale > 0f) {
         Box(

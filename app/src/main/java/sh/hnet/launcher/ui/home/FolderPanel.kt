@@ -63,6 +63,7 @@ import kotlin.math.roundToInt
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
 import sh.hnet.launcher.apps.AppKey
+import sh.hnet.launcher.apps.Profile
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.layout.AppItem
 import sh.hnet.launcher.layout.FolderItem
@@ -71,8 +72,11 @@ import sh.hnet.launcher.ui.components.rememberMenuState
 import sh.hnet.launcher.ui.drawer.AppMenu
 import sh.hnet.launcher.ui.drawer.LocalAppActions
 
-/** An open folder: which one, its icon's bounds (the panel grows from them), and whether it stands in the dock. */
-class OpenFolder(val id: Long, val icon: Rect, val docked: Boolean)
+/**
+ * An open folder: which one, its icon's bounds (the panel grows from them), whether it stands in the dock, and for a
+ * drawer folder its profile.
+ */
+class OpenFolder(val id: Long, val icon: Rect, val docked: Boolean, val drawer: Profile? = null)
 
 /**
  * Where the open folder's panel and its grid stand on screen, for a drag from it (reordering, SPEC §8.3): the grid's
@@ -167,7 +171,9 @@ fun FolderPanel(
         val panelTop = wanted.coerceIn(topPx, (minOf(bottomLimit, maxPx) - heightPx).coerceAtLeast(topPx))
         val panelCenter = Offset(left + widthPx / 2, panelTop + heightPx / 2)
         // surfaceContainerHigh as the folder's icon it grows from (the owner, 9 Dec 2026), translucent over the blur
-        val fill = MaterialTheme.colorScheme.surfaceContainerHigh.let { if (blur) it.copy(alpha = PANEL_OPACITY) else it }
+            // Over the drawer's sheet (which is surfaceContainerHigh) one level above it, or the panel would melt into it
+        val base = if (open.drawer != null) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh
+        val fill = base.let { if (blur) it.copy(alpha = PANEL_OPACITY) else it }
         Box(
             Modifier
                 .offset { IntOffset(left.roundToInt(), panelTop.roundToInt()) }
@@ -231,7 +237,7 @@ fun FolderPanel(
                                             .graphicsLayer { alpha = if (hidden) 0f else 1f },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        FolderCell(item, entry, iconSize, cellWidth, onOpen)
+                                        FolderCell(item, entry, iconSize, cellWidth, open.drawer, onOpen)
                                     }
                                 }
                             }
@@ -294,7 +300,7 @@ private fun FolderName(saved: String, editing: Boolean, name: String, onEdit: ()
  * its menu (Remove takes it off the home screen); a long press and a move drags it, to reorder or out of the folder.
  */
 @Composable
-private fun FolderCell(item: AppItem, entry: AppEntry, iconSize: Dp, cellWidth: Dp, onOpen: (AppEntry, Rect) -> Unit) {
+private fun FolderCell(item: AppItem, entry: AppEntry, iconSize: Dp, cellWidth: Dp, drawer: Profile?, onOpen: (AppEntry, Rect) -> Unit) {
     val actions = LocalAppActions.current
     val dragging = LocalDragController.current
     val iconPx = with(LocalDensity.current) { iconSize.toPx() }
@@ -316,7 +322,7 @@ private fun FolderCell(item: AppItem, entry: AppEntry, iconSize: Dp, cellWidth: 
                 val normal = bounds.width / held.value.coerceAtLeast(0.01f)
                 val origin = bounds.center - Offset(normal / 2, normal / 2)
                 held.snap()
-                dragging.start(Drag(item, entry, DragSource.FOLDER, (press - bounds.topLeft) * scale, 1f / scale, origin), finger)
+                dragging.start(Drag(item, entry, DragSource.FOLDER, (press - bounds.topLeft) * scale, 1f / scale, origin, drawerFolder = drawer), finger)
             },
             onDrag = dragging::move,
             onDragEnd = dragging::drop,
@@ -351,7 +357,8 @@ private fun FolderCell(item: AppItem, entry: AppEntry, iconSize: Dp, cellWidth: 
             shortcuts = shortcuts,
             bounds = bounds,
             onDismiss = { menu = false },
-            onRemove = { actions.removeFromHome(item.id, entry.label) },
+            // In a drawer folder the menu is the drawer's (Add to home screen), on the home screen it has Remove
+            onRemove = if (drawer == null) ({ actions.removeFromHome(item.id, entry.label) }) else null,
         )
     }
 }

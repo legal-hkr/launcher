@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.apps.Profile
+import androidx.compose.runtime.staticCompositionLocalOf
 import sh.hnet.launcher.layout.Item
 import sh.hnet.launcher.layout.Landing
 import sh.hnet.launcher.ui.components.AppIcon
@@ -81,7 +83,14 @@ class Drag(
     val origin: Offset? = null,
     val originPage: Int? = null,
     val previews: List<AppEntry> = emptyList(),
-)
+    /** From an open drawer folder: its profile (out of the panel over the drawer, the app leaves the folder). */
+    val drawerFolder: Profile? = null,
+    /** From the drawer's list itself (not the recent row or results): it may make drawer folders (SPEC §6.7). */
+    val listed: Boolean = false,
+) {
+    /** The item as the home screen knows it: none for an app from a drawer folder (dropped there, it is a new item). */
+    val homeItem: Item? get() = item.takeIf { drawerFolder == null }
+}
 
 /**
  * The dragged icon after the finger lifted (SPEC §7.2, §17): from [from] at [fromScale] to its place [to] at [toScale],
@@ -120,7 +129,32 @@ sealed interface DropTarget {
 
     /** A place in the open folder's panel, where a drag from it reorders (SPEC §8.3). */
     data class FolderSlot(val index: Int) : DropTarget
+
+    /**
+     * The middle of a drawer cell (SPEC §6.7): a loose app ([target] its `AppKey`) or a drawer folder ([target] its id).
+     * Once [ready] (the rest), a drop makes a drawer folder or joins it.
+     */
+    data class DrawerMerge(val target: Any, val ready: Boolean) : DropTarget
+
+    /** Over the drawer's sheet with nothing under the finger: an app from a drawer folder dropped here is loose again. */
+    data object Sheet : DropTarget
 }
+
+/** Where the drawer's cells (loose apps by `AppKey`, folders by id) have their icons' middles on screen, for drops on them. */
+class DrawerTargets {
+    val centers = mutableMapOf<Any, Offset>()
+
+    /** The part of the list in view (under the field and the switch, above the bottom padding): drops only there. */
+    var area = Rect.Zero
+
+    /** The target under [finger] within [radius] of its middle, both in view. */
+    fun at(finger: Offset, radius: (Any) -> Float, accept: (Any) -> Boolean): Any? {
+        if (!area.contains(finger)) return null
+        return centers.entries.firstOrNull { (target, center) -> accept(target) && area.contains(center) && (finger - center).getDistance() < radius(target) }?.key
+    }
+}
+
+val LocalDrawerTargets = staticCompositionLocalOf { DrawerTargets() }
 
 /** The drag in progress, the finger in window coordinates, and what is under it. */
 @Stable
@@ -239,7 +273,8 @@ fun DropTargetBar(state: DragState, modifier: Modifier = Modifier) {
     // A folder: only Remove (its apps stay in the drawer)
     val entry = drag.entry
     val buttons = buildList {
-        if (drag.source != DragSource.DRAWER) add(TargetButton.REMOVE)
+        // Remove takes things off the home screen: nothing from the drawer, its folders included
+        if (drag.source != DragSource.DRAWER && drag.drawerFolder == null) add(TargetButton.REMOVE)
         if (entry != null) add(TargetButton.INFO)
         if (entry?.canUninstall == true) add(TargetButton.UNINSTALL)
     }

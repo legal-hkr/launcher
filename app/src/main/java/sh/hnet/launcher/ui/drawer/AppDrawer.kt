@@ -89,7 +89,17 @@ import sh.hnet.launcher.apps.DrawerOrder
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.search.SearchEngine
 import sh.hnet.launcher.search.SearchMatch
+import androidx.compose.ui.platform.LocalDensity
 import sh.hnet.launcher.ui.components.AppIcon
+import sh.hnet.launcher.ui.components.FolderIcon
+import sh.hnet.launcher.ui.home.DropTarget
+import sh.hnet.launcher.ui.home.LocalDrawerTargets
+import sh.hnet.launcher.ui.home.MergeHalo
+import sh.hnet.launcher.layout.AppItem
+import sh.hnet.launcher.layout.FolderItem
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.semantics.contentDescription
 import sh.hnet.launcher.ui.components.rememberMenuState
 import sh.hnet.launcher.ui.components.MAIN_ACTION_CLEARANCE
 import sh.hnet.launcher.ui.components.MainActionButton
@@ -145,6 +155,9 @@ fun AppDrawer(
     onOpenShortcut: (ShortcutEntry, Rect) -> Unit,
     onWeb: (WebRow) -> Unit,
     onPause: (Profile, Boolean) -> Unit,
+    /** The drawer's folders per profile (SPEC §6.7), and opening one from its cell. */
+    drawerFolders: Map<Profile, List<FolderItem>>,
+    onOpenFolder: (FolderItem, Rect, Profile) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -164,7 +177,19 @@ fun AppDrawer(
     }
     val shown = remember(apps, searched) { searched.flatMap { apps[it].orEmpty() } }
     val sorted = remember(shown, order) { order.sorted(shown, label = { it.label }, tieBreak = { it.key.component }) }
-    val sections = remember(sorted, order) { sorted.map { order.section(it.label) } }
+    // The list (SPEC §6.3, §6.7): the chosen profile's apps not in its drawer folders, and those folders (with at least
+    // two apps still installed), all in the drawer's order – a folder by its name, an unnamed one by its first app
+    val folders = drawerFolders[profile].orEmpty()
+    val listEntries = remember(sorted, folders, apps, order) {
+        val byKey = apps.values.flatten().associateBy { it.key }
+        val folderEntries = folders.mapNotNull { folder ->
+            val previews = folder.items.mapNotNull { (it as? AppItem)?.let { item -> byKey[item.app] } }
+            if (previews.size < 2) null else DrawerEntry.Folder(folder, previews)
+        }
+        val inFolders = folderEntries.flatMap { it.previews.map { entry -> entry.key } }.toSet()
+        val loose = sorted.filter { it.key.profile == profile && it.key !in inFolders }.map { DrawerEntry.App(it) }
+        order.sorted(loose + folderEntries, label = { it.label }, tieBreak = { it.key.toString() })
+    }
     val byKey = remember(apps) { apps.values.flatten().associateBy { it.key } }
     val gridState = rememberLazyGridState()
     val workGridState = rememberLazyGridState()
@@ -346,8 +371,9 @@ fun AppDrawer(
                     mode == SheetMode.SEARCH -> Unit
                     else -> {
                         AllApps(
-                            sorted = sorted,
-                            sections = sections,
+                            entries = listEntries,
+                            order = order,
+                            onOpenFolder = { folder, bounds -> onOpenFolder(folder, bounds, profile) },
                             recent = recent.filter { it.key.profile == profile },
                             columns = columns,
                             cellWidth = cellWidth,
@@ -428,8 +454,9 @@ private fun SearchField(query: TextFieldState, hint: String, onSearch: () -> Uni
 /** Every app A–Ż with "Recently opened" above and the fast scroller (SPEC §6.3–6.4). */
 @Composable
 private fun AllApps(
-    sorted: List<AppEntry>,
-    sections: List<String>,
+    entries: List<DrawerEntry>,
+    order: DrawerOrder,
+    onOpenFolder: (FolderItem, Rect) -> Unit,
     recent: List<AppEntry>,
     columns: Int,
     cellWidth: Dp,
@@ -441,17 +468,31 @@ private fun AllApps(
     scroll: NestedScrollConnection,
     onOpen: (AppEntry, Rect) -> Unit,
 ) {
+    val sections = remember(entries, order) { entries.map { order.section(it.label) } }
     val firstApp = if (recent.isEmpty()) 0 else 2
     val letters = remember(sections, firstApp) {
         sections.mapIndexedNotNull { i, letter -> if (i == 0 || sections[i - 1] != letter) LetterStart(letter, firstApp + i) else null }
     }
-    val highlightedKey = highlightedLetter?.let { letter -> sorted.getOrNull(sections.indexOf(letter))?.key }
+    val highlightedKey = highlightedLetter?.let { letter -> entries.getOrNull(sections.indexOf(letter))?.key }
+    val targets = LocalDrawerTargets.current
+    val density = LocalDensity.current
+    val bottomPx = with(density) { contentPadding.calculateBottomPadding().toPx() }
+    val scrollerPx = with(density) { SCROLLER_WIDTH.toPx() }
+    DisposableEffect(Unit) { onDispose { targets.area = Rect.Zero } }
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = state,
             contentPadding = contentPadding,
-            modifier = Modifier.fillMaxSize().nestedScroll(scroll),
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scroll)
+                .onGloballyPositioned { coordinates ->
+                    // Drops on cells only where the list is in view: not under its bottom padding (Pause, the keyboard's
+                    // edge) nor under the letter scroller
+                    val bounds = coordinates.boundsInWindow()
+                    targets.area = Rect(bounds.left, bounds.top, bounds.right - scrollerPx, bounds.bottom - bottomPx)
+                },
         ) {
             if (recent.isNotEmpty()) {
                 item(key = "recent_header", span = { GridItemSpan(maxLineSpan) }) {
@@ -474,14 +515,18 @@ private fun AllApps(
                     }
                 }
             }
-            items(sorted, key = { "app:" + it.key.component + ":" + it.key.profile }) { entry ->
-                AppCell(entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpen)
+            items(entries, key = { it.gridKey }) { entry ->
+                when (entry) {
+                    // A loose app takes drops (it becomes a drawer folder with the dropped app)
+                    is DrawerEntry.App -> AppCell(entry.entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpen, mergeKey = entry.entry.key)
+                    is DrawerEntry.Folder -> DrawerFolderCell(entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpenFolder)
+                }
             }
         }
         LetterScroller(
             state = state,
             letters = letters,
-            itemCount = firstApp + sorted.size,
+            itemCount = firstApp + entries.size,
             onLetter = onLetter,
             modifier = Modifier.align(Alignment.TopEnd).padding(bottom = contentPadding.calculateBottomPadding()),
         )
@@ -500,8 +545,14 @@ internal fun AppCell(
     onOpen: (AppEntry, Rect) -> Unit,
     modifier: Modifier = Modifier,
     selected: Boolean = false,
+    /** In the list (not in results): the key drops on it are known by (LOGIKA §13.4). */
+    mergeKey: Any? = null,
 ) {
     var iconBounds by remember { mutableStateOf(Rect.Zero) }
+    val targets = LocalDrawerTargets.current
+    if (mergeKey != null) DisposableEffect(mergeKey) { onDispose { targets.centers.remove(mergeKey) } }
+    val drag = LocalDragController.current.state
+    val merging = mergeKey != null && drag.active && (drag.target as? DropTarget.DrawerMerge)?.let { it.target == mergeKey && it.ready } == true
     val scale by animateFloatAsState(if (highlighted) 1.15f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "letter")
     val shape = RoundedCornerShape(20.dp)
     val actions = LocalAppActions.current
@@ -530,7 +581,7 @@ internal fun AppCell(
                     // The bounds hold the growth while held: the dragged icon starts at that size
                     val grown = held.value.coerceAtLeast(0.01f)
                     held.snap()
-                    dragging.start(Drag(null, entry, DragSource.DRAWER, (press - iconBounds.topLeft) / grown, startScale = grown), finger)
+                    dragging.start(Drag(null, entry, DragSource.DRAWER, (press - iconBounds.topLeft) / grown, startScale = grown, listed = mergeKey != null), finger)
                 },
                 onDrag = dragging::move,
                 onDragEnd = dragging::drop,
@@ -540,17 +591,23 @@ internal fun AppCell(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        AppIcon(
-            entry,
-            iconSize,
-            Modifier
-                .graphicsLayer {
-                    // The fast scroller's letter and the growth while held
-                    scaleX = scale * held.value
-                    scaleY = scale * held.value
-                }
-                .onGloballyPositioned { iconBounds = it.boundsInWindow() },
-        )
+        Box(contentAlignment = Alignment.Center) {
+            MergeHalo(merging, iconSize)
+            AppIcon(
+                entry,
+                iconSize,
+                Modifier
+                    .graphicsLayer {
+                        // The fast scroller's letter and the growth while held
+                        scaleX = scale * held.value
+                        scaleY = scale * held.value
+                    }
+                    .onGloballyPositioned {
+                        iconBounds = it.boundsInWindow()
+                        if (mergeKey != null) targets.centers[mergeKey] = iconBounds.center
+                    },
+            )
+        }
         Spacer(Modifier.height(6.dp))
         Text(
             entry.label,
@@ -564,3 +621,78 @@ internal fun AppCell(
         AppMenu(expanded = menu, entry = entry, shortcuts = shortcuts, bounds = iconBounds, onDismiss = { menu = false })
     }
 }
+
+/** An entry of the drawer's list: a loose app or a drawer folder. */
+sealed interface DrawerEntry {
+    val label: String
+    val key: Any
+    val gridKey: String
+
+    class App(val entry: AppEntry) : DrawerEntry {
+        override val label get() = entry.label
+        override val key: Any get() = entry.key
+        override val gridKey get() = "app:" + entry.key.component + ":" + entry.key.profile
+    }
+
+    /** A folder with the apps it shows (installed ones); unnamed, it sorts by its first app. */
+    class Folder(val folder: FolderItem, val previews: List<AppEntry>) : DrawerEntry {
+        override val label get() = folder.name.ifEmpty { previews.firstOrNull()?.label.orEmpty() }
+        override val key: Any get() = folder.id
+        override val gridKey get() = "folder:" + folder.id
+    }
+}
+
+/**
+ * A drawer folder (SPEC §6.7): as a folder on the home screen – its icon with previews and its name in the theme's
+ * colors (nothing when unnamed). A tap opens it; it takes drops (the app joins it); it has no menu and isn't dragged.
+ */
+@Composable
+private fun DrawerFolderCell(entry: DrawerEntry.Folder, iconSize: Dp, highlighted: Boolean, onOpen: (FolderItem, Rect) -> Unit) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val targets = LocalDrawerTargets.current
+    val id = entry.folder.id
+    DisposableEffect(id) { onDispose { targets.centers.remove(id) } }
+    val drag = LocalDragController.current.state
+    val merging = drag.active && (drag.target as? DropTarget.DrawerMerge)?.let { it.target == id && it.ready } == true
+    val scale by animateFloatAsState(if (highlighted) 1.15f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "letter")
+    val description = stringResource(R.string.content_description_folder, entry.folder.name, entry.previews.size)
+    Column(
+        Modifier
+            .height(CELL_HEIGHT)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable { onOpen(entry.folder, bounds) }
+            .semantics { contentDescription = description },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            MergeHalo(merging, iconSize)
+            FolderIcon(
+                entry.previews,
+                iconSize,
+                Modifier
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .onGloballyPositioned {
+                        bounds = it.boundsInWindow()
+                        targets.centers[id] = bounds.center
+                    },
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            entry.folder.name,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        )
+    }
+}
+
+/** The letter scroller's strip at the list's right edge (no drops on cells under it). */
+private val SCROLLER_WIDTH = 24.dp
