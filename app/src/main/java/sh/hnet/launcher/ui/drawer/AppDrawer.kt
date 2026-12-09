@@ -395,7 +395,7 @@ private fun ProfileSwitch(profile: Profile, onChoose: (Profile) -> Unit, modifie
     }
 }
 
-/** The sheet's field (SPEC §9.3): M3's search input on `surfaceContainerHigh`, full radius; Clear once something is typed. */
+/** The sheet's field (SPEC §9.3): M3's search input one level above the sheet (`surfaceContainerHighest`), full radius; Clear once something is typed. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchField(query: TextFieldState, hint: String, onSearch: () -> Unit, modifier: Modifier = Modifier) {
@@ -403,7 +403,7 @@ private fun SearchField(query: TextFieldState, hint: String, onSearch: () -> Uni
     val barState = rememberSearchBarState()
     Surface(
         shape = SearchBarDefaults.inputFieldShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
         modifier = modifier.fillMaxWidth(),
     ) {
         SearchBarDefaults.InputField(

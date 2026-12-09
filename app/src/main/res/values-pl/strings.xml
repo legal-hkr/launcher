@@ -32,6 +32,13 @@
     <string name="error_wallpaper_not_opened">Nie udało się otworzyć wyboru tapety.</string>
     <string name="error_layout_unreadable">Nie udało się odczytać układu ekranu głównego. Plik został odłożony, a na ekranie jest układ początkowy.</string>
 
+    <!-- Folders -->
+    <string name="hint_folder_name">Nazwij folder</string>
+    <string name="label_folder_name">Nazwa folderu</string>
+    <string name="content_description_folder">Folder: %1$s, aplikacje: %2$d</string>
+    <string name="msg_folder_removed">Usunięto folder: %1$s</string>
+    <string name="msg_folder_removed_unnamed">Usunięto folder</string>
+
     <!-- App drawer -->
     <string name="label_recent">Ostatnio otwierane</string>
     <string name="hint_search_apps">Szukaj aplikacji</string>

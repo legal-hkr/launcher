@@ -61,9 +61,10 @@ import sh.hnet.launcher.apps.AppEntry
 import sh.hnet.launcher.layout.Item
 import sh.hnet.launcher.layout.Landing
 import sh.hnet.launcher.ui.components.AppIcon
+import sh.hnet.launcher.ui.components.FolderIcon
 
 /** Where a drag began (LOGIKA §11): the source decides the drop targets (no Remove from the drawer). */
-enum class DragSource { PAGE, DOCK, DRAWER }
+enum class DragSource { PAGE, DOCK, DRAWER, FOLDER }
 
 /**
  * What is being dragged: [item] (null for an app from the drawer, which gets a new item when it lands), its app, its
@@ -72,12 +73,14 @@ enum class DragSource { PAGE, DOCK, DRAWER }
  */
 class Drag(
     val item: Item?,
-    val entry: AppEntry,
+    /** The app; null for a folder, drawn from its [previews]. */
+    val entry: AppEntry?,
     val source: DragSource,
     val grab: Offset,
     val startScale: Float = 1f,
     val origin: Offset? = null,
     val originPage: Int? = null,
+    val previews: List<AppEntry> = emptyList(),
 )
 
 /**
@@ -85,7 +88,7 @@ class Drag(
  * or fading out where it is when [to] is null (dropped on a target, or its place out of view). [hidden] is the item
  * shown at its place only once the icon has arrived.
  */
-class Settle(val entry: AppEntry, val from: Offset, val fromScale: Float, val to: Offset?, val toScale: Float, val hidden: Long?)
+class Settle(val entry: AppEntry?, val previews: List<AppEntry>, val from: Offset, val fromScale: Float, val to: Offset?, val toScale: Float, val hidden: Long?)
 
 /** The drop targets at the top of the screen (SPEC §7.2). */
 enum class TargetButton(@param:DrawableRes val icon: Int, val label: Int) {
@@ -107,6 +110,16 @@ sealed interface DropTarget {
 
     /** The strip by a page's side edge (state 6): -1 left, +1 right. */
     data class Edge(val side: Int) : DropTarget
+
+    /**
+     * The middle of the icon [target] on [page] (null: the dock): once the finger rested there ([ready], 150 ms) a drop
+     * makes a folder or joins it (SPEC §8.1, LOGIKA §12.2). Before that a drop takes the icon's place as a plain
+     * drop would: the cell [x], [y], or the dock index [x].
+     */
+    data class Merge(val target: Long, val page: Int?, val x: Int, val y: Int, val ready: Boolean) : DropTarget
+
+    /** A place in the open folder's panel, where a drag from it reorders (SPEC §8.3). */
+    data class FolderSlot(val index: Int) : DropTarget
 }
 
 /** The drag in progress, the finger in window coordinates, and what is under it. */
@@ -223,10 +236,12 @@ fun Modifier.iconGestures(
 @Composable
 fun DropTargetBar(state: DragState, modifier: Modifier = Modifier) {
     val drag = state.drag ?: return
+    // A folder: only Remove (its apps stay in the drawer)
+    val entry = drag.entry
     val buttons = buildList {
         if (drag.source != DragSource.DRAWER) add(TargetButton.REMOVE)
-        add(TargetButton.INFO)
-        if (drag.entry.canUninstall) add(TargetButton.UNINSTALL)
+        if (entry != null) add(TargetButton.INFO)
+        if (entry?.canUninstall == true) add(TargetButton.UNINSTALL)
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (button in buttons) {
@@ -303,8 +318,13 @@ private fun LiftedIcon(state: DragState, drag: Drag, iconSize: Dp) {
             shape = CircleShape
         },
     ) {
-        AppIcon(drag.entry, iconSize)
+        DraggedVisual(drag.entry, drag.previews, iconSize)
     }
+}
+
+@Composable
+private fun DraggedVisual(entry: AppEntry?, previews: List<AppEntry>, iconSize: Dp) {
+    if (entry != null) AppIcon(entry, iconSize) else FolderIcon(previews, iconSize)
 }
 
 @Composable
@@ -332,7 +352,7 @@ private fun SettlingIcon(state: DragState, settle: Settle, iconSize: Dp) {
             shape = CircleShape
         },
     ) {
-        AppIcon(settle.entry, iconSize)
+        DraggedVisual(settle.entry, settle.previews, iconSize)
     }
 }
 

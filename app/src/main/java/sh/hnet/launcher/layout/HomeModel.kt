@@ -1,6 +1,7 @@
 package sh.hnet.launcher.layout
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import java.io.File
 import java.text.Collator
 import java.io.IOException
@@ -97,21 +98,68 @@ class HomeModel(
      * A dragged [item] (null: [app] from the drawer, a new item) dropped on [page] at [landing] (SPEC §7.2); the
      * index of that page afterwards (empty pages before it may have gone).
      */
-    fun dropOnPage(item: Item?, app: AppKey, page: Int, landing: Landing.Place): Pair<Int, Long>? {
+    fun dropOnPage(item: Item?, app: AppKey?, page: Int, landing: Landing.Place): Pair<Int, Long>? {
         val current = _layout.value?.takeIf { it.grids[Layout.COMPACT] != null } ?: return null
-        val (layout, dropped) = item?.let { current to it } ?: LayoutOps.newId(current).let { (counted, id) -> counted to AppItem(id, app) }
+        val (layout, dropped) = itemFor(current, item, app) ?: return null
         val result = LayoutOps.dropOnPage(layout, dropped, item?.id, page, landing)
         set(result.layout)
         return result.pageAfter(page) to dropped.id
     }
 
     /** A dragged [item] (null: [app] from the drawer) put in the dock before [index] (SPEC §5.2); where [shownPage] is afterwards, and the item's id. */
-    fun dropInDock(item: Item?, app: AppKey, index: Int, shownPage: Int): Pair<Int, Long>? {
+    fun dropInDock(item: Item?, app: AppKey?, index: Int, shownPage: Int): Pair<Int, Long>? {
         val current = _layout.value ?: return null
-        val (layout, dropped) = item?.let { current to it } ?: LayoutOps.newId(current).let { (counted, id) -> counted to AppItem(id, app) }
+        val (layout, dropped) = itemFor(current, item, app) ?: return null
         val result = LayoutOps.dropInDock(layout, dropped, item?.id, index)
         set(result.layout)
         return result.pageAfter(shownPage) to dropped.id
+    }
+
+    /** The dragged item, or a new item for [app] from the drawer (the layout counting its id). */
+    private fun itemFor(layout: Layout, item: Item?, app: AppKey?): Pair<Layout, Item>? = when {
+        item != null -> layout to item
+        app != null -> LayoutOps.newId(layout).let { (counted, id) -> counted to AppItem(id, app) }
+        else -> null
+    }
+
+    /**
+     * A dragged [item] (null: [app] from the drawer) dropped on the icon [target] (SPEC §8.1): a new folder named by
+     * the apps' category, or the target folder taking it. Where the target's page is afterwards, and the folder's id.
+     */
+    fun merge(item: Item?, app: AppKey?, target: Long, shownPage: Int): Triple<Int, Long, Boolean>? {
+        val current = _layout.value ?: return null
+        val (counted, dropped) = itemFor(current, item, app) ?: return null
+        val (layout, folderId) = LayoutOps.newId(counted)
+        val existing = LayoutOps.folder(current, target)
+        val name = if (existing == null) defaultFolderName(target, dropped, current) else ""
+        val result = LayoutOps.merge(layout, dropped, item?.id, target, folderId, name)
+        if (result.layout === layout) return null
+        set(result.layout)
+        return Triple(result.pageAfter(shownPage), existing?.id ?: folderId, existing == null)
+    }
+
+    /** The folder [id] named [name] (SPEC §8.4). */
+    fun rename(id: Long, name: String) {
+        _layout.value?.let { set(LayoutOps.rename(it, id, name.trim())) }
+    }
+
+    /** In the folder [id], [item] moved to [index] (SPEC §8.3). */
+    fun reorder(id: Long, item: Long, index: Int) {
+        _layout.value?.let { set(LayoutOps.reorder(it, id, item, index)) }
+    }
+
+    /**
+     * A new folder's name (SPEC §8.4): the category of the two apps as the system knows it, in its language ("Social"
+     * / "Społecznościowe"), when both have the same one; otherwise empty.
+     */
+    private fun defaultFolderName(target: Long, dropped: Item, layout: Layout): String {
+        fun categoryOf(item: Item?): Int? = (item as? AppItem)?.let { apps.apps.value.find(it.app) }?.info?.applicationInfo?.category
+        val targetItem = layout.dock.firstOrNull { it.id == target }
+            ?: layout.grids.values.firstNotNullOfOrNull { grid -> grid.pages.firstNotNullOfOrNull { page -> page.items.firstOrNull { it.item.id == target }?.item } }
+        val a = categoryOf(targetItem)
+        val b = categoryOf(dropped)
+        if (a == null || a != b || a == ApplicationInfo.CATEGORY_UNDEFINED) return ""
+        return ApplicationInfo.getCategoryTitle(context, a)?.toString().orEmpty()
     }
 
     /** [id] off the home screen (SPEC §7.2 Remove); what Undo needs to put it back. */
@@ -126,7 +174,8 @@ class HomeModel(
     fun undo(removed: Removed) {
         val item = removed.item
         if (item is AppItem && apps.apps.value.find(item.app) == null) return
-        _layout.value?.let { set(LayoutOps.undo(it, removed)) }
+        // A folder whose apps were uninstalled meanwhile comes back without them (dissolved when one is left)
+        _layout.value?.let { set(withoutMissingActivities(LayoutOps.undo(it, removed), null)) }
     }
 
     private fun set(layout: Layout) {

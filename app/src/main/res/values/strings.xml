@@ -32,6 +32,13 @@
     <string name="error_wallpaper_not_opened">Couldn’t open the wallpaper picker.</string>
     <string name="error_layout_unreadable">The home screen’s layout couldn’t be read. The file was kept aside, and the starting layout is shown.</string>
 
+    <!-- Folders -->
+    <string name="hint_folder_name">Name folder</string>
+    <string name="label_folder_name">Folder name</string>
+    <string name="content_description_folder">Folder: %1$s, apps: %2$d</string>
+    <string name="msg_folder_removed">Folder removed: %1$s</string>
+    <string name="msg_folder_removed_unnamed">Folder removed</string>
+
     <!-- App drawer -->
     <string name="label_recent">Recently opened</string>
     <string name="hint_search_apps">Search apps</string>

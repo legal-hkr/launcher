@@ -72,11 +72,18 @@ import sh.hnet.launcher.apps.AppEntry
 import sh.hnet.launcher.apps.AppKey
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.layout.AppItem
+import sh.hnet.launcher.layout.FolderItem
 import sh.hnet.launcher.layout.Grid
 import sh.hnet.launcher.layout.Item
 import sh.hnet.launcher.layout.Landing
 import sh.hnet.launcher.layout.Page
 import sh.hnet.launcher.ui.components.AppIcon
+import sh.hnet.launcher.ui.components.FolderIcon
+import sh.hnet.launcher.ui.components.iconShapePolygon
+import androidx.compose.material3.toShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.animation.core.animateFloatAsState
 import sh.hnet.launcher.ui.components.rememberMenuState
 import sh.hnet.launcher.ui.drawer.AppMenu
 import sh.hnet.launcher.ui.drawer.LocalAppActions
@@ -150,7 +157,7 @@ class HomeGeometry {
  * dropped stands there at once – it was under the finger, not at its old place.
  */
 @Composable
-private fun slideTo(target: Dp, id: Long): Dp {
+internal fun slideTo(target: Dp, id: Long): Dp {
     val dropped = LocalDragController.current.state.dropped == id
     val position = remember { Animatable(target, Dp.VectorConverter) }
     val spec = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
@@ -191,6 +198,7 @@ fun Pages(
     geometry: HomeGeometry,
     apps: (AppKey) -> AppEntry?,
     onOpen: (AppEntry, Rect) -> Unit,
+    onOpenFolder: (FolderItem, Rect) -> Unit,
     onWallpaper: () -> Unit,
     onEdit: () -> Unit,
     onSettings: () -> Unit,
@@ -232,7 +240,7 @@ fun Pages(
                 // The page after the last one (edit mode, or a drag past the last page): a drop here makes it
                 Icon(painterResource(R.drawable.ic_add), contentDescription = null, tint = wallpaper.color, modifier = Modifier.align(Alignment.Center).size(48.dp))
             }
-            PageCells(grid, index, page, iconSize, editing, geometry, current = index == pager.currentPage, apps, onOpen, onWallpaper, onEdit, onSettings)
+            PageCells(grid, index, page, iconSize, editing, geometry, current = index == pager.currentPage, apps, onOpen, onOpenFolder, onWallpaper, onEdit, onSettings)
         }
     }
 }
@@ -248,6 +256,7 @@ private fun PageCells(
     current: Boolean,
     apps: (AppKey) -> AppEntry?,
     onOpen: (AppEntry, Rect) -> Unit,
+    onOpenFolder: (FolderItem, Rect) -> Unit,
     onWallpaper: () -> Unit,
     onEdit: () -> Unit,
     onSettings: () -> Unit,
@@ -312,7 +321,7 @@ private fun PageCells(
                     contentAlignment = Alignment.Center,
                 ) {
                     // The label is the cell's width less 8 dp (SPEC §4.3)
-                    HomeItem(placed.item, DragSource.PAGE, index, iconSize, labelWidth = cellWidth - 8.dp, editing, apps, onOpen)
+                    HomeItem(placed.item, DragSource.PAGE, index, iconSize, labelWidth = cellWidth - 8.dp, editing, apps, onOpen, onOpenFolder)
                 }
             }
         }
@@ -339,10 +348,117 @@ private fun NoRoomChip(modifier: Modifier) {
 
 /** One item on a page or in the dock. Folders (2c), pinned shortcuts and widgets (stage 3) come with their parts. */
 @Composable
-private fun HomeItem(item: Item, source: DragSource, page: Int?, iconSize: Dp, labelWidth: Dp?, editing: Boolean, apps: (AppKey) -> AppEntry?, onOpen: (AppEntry, Rect) -> Unit) {
+private fun HomeItem(
+    item: Item,
+    source: DragSource,
+    page: Int?,
+    iconSize: Dp,
+    labelWidth: Dp?,
+    editing: Boolean,
+    apps: (AppKey) -> AppEntry?,
+    onOpen: (AppEntry, Rect) -> Unit,
+    onOpenFolder: (FolderItem, Rect) -> Unit,
+) {
     when (item) {
         is AppItem -> apps(item.app)?.let { HomeIcon(item, source, page, it, iconSize, labelWidth, editing, onOpen) }
+        is FolderItem -> HomeFolder(item, source, page, iconSize, labelWidth, editing, apps, onOpenFolder)
         else -> Unit
+    }
+}
+
+/**
+ * Under an icon something is dragged onto (SPEC §8.1): the future folder's background grows, in the icon shape,
+ * 16 dp larger than the icon, in `primaryContainer`.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun MergeHalo(id: Long, iconSize: Dp) {
+    val drag = LocalDragController.current.state
+    val active = drag.active && (drag.target as? DropTarget.Merge)?.let { it.target == id && it.ready } == true
+    val scale by animateFloatAsState(if (active) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "merge")
+    if (scale > 0f) {
+        Box(
+            Modifier
+                .requiredSize(iconSize + 16.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(iconShapePolygon.toShape())
+                .background(MaterialTheme.colorScheme.primaryContainer),
+        )
+    }
+}
+
+/**
+ * A folder on the home screen (SPEC §8.2): its icon with previews, its name under it in the pages (no label when it
+ * has none, the row kept). A tap opens it; it has no menu: a long press and a move drags it at once.
+ */
+@Composable
+private fun HomeFolder(
+    folder: FolderItem,
+    source: DragSource,
+    page: Int?,
+    iconSize: Dp,
+    labelWidth: Dp?,
+    editing: Boolean,
+    apps: (AppKey) -> AppEntry?,
+    onOpenFolder: (FolderItem, Rect) -> Unit,
+) {
+    val dragging = LocalDragController.current
+    val text = LocalWallpaperText.current
+    val density = LocalDensity.current.density
+    val iconPx = with(LocalDensity.current) { iconSize.toPx() }
+    val held = rememberPressScale()
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val previews = folder.items.mapNotNull { (it as? AppItem)?.let { item -> apps(item.app) } }
+    val description = stringResource(R.string.content_description_folder, folder.name, folder.items.size)
+    Column(
+        Modifier
+            .iconGestures(
+                key = folder.id,
+                // Not in edit mode: there the pages are being arranged, as an app doesn't open there either
+                onTap = { if (!editing) onOpenFolder(folder, bounds) },
+                onLongPress = {},
+                onDragStart = { press, finger ->
+                    val scale = if (bounds.width > 0f) iconPx / bounds.width else 1f
+                    val normal = bounds.width / held.value.coerceAtLeast(0.01f)
+                    val origin = bounds.center - Offset(normal / 2, normal / 2)
+                    held.snap()
+                    dragging.start(Drag(folder, null, source, (press - bounds.topLeft) * scale, 1f / scale, origin, page, previews), finger)
+                },
+                onDrag = dragging::move,
+                onDragEnd = dragging::drop,
+                onDragCancel = dragging::cancel,
+                onPress = { held.pressed = it },
+            )
+            .semantics { contentDescription = description },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            MergeHalo(folder.id, iconSize)
+            FolderIcon(
+                previews,
+                iconSize,
+                Modifier
+                    .graphicsLayer {
+                        scaleX = held.value
+                        scaleY = held.value
+                    }
+                    .onGloballyPositioned { bounds = it.boundsInWindow() },
+            )
+        }
+        if (labelWidth != null) {
+            Spacer(Modifier.height(LABEL_GAP))
+            Text(
+                folder.name,
+                style = text.style(MaterialTheme.typography.bodySmall, density),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(labelWidth),
+            )
+        }
     }
 }
 
@@ -390,17 +506,20 @@ private fun HomeIcon(item: AppItem, source: DragSource, page: Int?, entry: AppEn
             .semantics { contentDescription = entry.label },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AppIcon(
-            entry,
-            iconSize,
-            Modifier
-                // Grows while held (SPEC §7.2 lift, the owner's wish of 9 Dec 2026)
-                .graphicsLayer {
-                    scaleX = held.value
-                    scaleY = held.value
-                }
-                .onGloballyPositioned { bounds = it.boundsInWindow() },
-        )
+        Box(contentAlignment = Alignment.Center) {
+            MergeHalo(item.id, iconSize)
+            AppIcon(
+                entry,
+                iconSize,
+                Modifier
+                    // Grows while held (SPEC §7.2 lift, the owner's wish of 9 Dec 2026)
+                    .graphicsLayer {
+                        scaleX = held.value
+                        scaleY = held.value
+                    }
+                    .onGloballyPositioned { bounds = it.boundsInWindow() },
+            )
+        }
         if (labelWidth != null) {
             Spacer(Modifier.height(LABEL_GAP))
             Text(
@@ -429,7 +548,15 @@ private fun HomeIcon(item: AppItem, source: DragSource, page: Int?, entry: AppEn
  * insertion mark stands there (SPEC §5.2); the dragged item's own slot closes up.
  */
 @Composable
-fun Dock(items: List<Item>, iconSize: Dp, geometry: HomeGeometry, apps: (AppKey) -> AppEntry?, onOpen: (AppEntry, Rect) -> Unit, modifier: Modifier = Modifier) {
+fun Dock(
+    items: List<Item>,
+    iconSize: Dp,
+    geometry: HomeGeometry,
+    apps: (AppKey) -> AppEntry?,
+    onOpen: (AppEntry, Rect) -> Unit,
+    onOpenFolder: (FolderItem, Rect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val drag = LocalDragController.current.state
     val dragged = drag.drag?.item?.id
     val gap = (drag.target as? DropTarget.Dock)?.index?.takeIf { drag.active }
@@ -452,7 +579,7 @@ fun Dock(items: List<Item>, iconSize: Dp, geometry: HomeGeometry, apps: (AppKey)
                 val position = if (gap != null && index >= gap) index + 1 else index
                 val x = slideTo(slot * position + (slot - iconSize) / 2, item.id)
                 Box(Modifier.offset { IntOffset(x.roundToPx(), 0) }.size(iconSize).graphicsLayer { alpha = if (hidden) 0f else 1f }) {
-                    HomeItem(item, DragSource.DOCK, null, iconSize, labelWidth = null, editing = false, apps, onOpen)
+                    HomeItem(item, DragSource.DOCK, null, iconSize, labelWidth = null, editing = false, apps, onOpen, onOpenFolder)
                 }
             }
         }

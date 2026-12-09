@@ -10,6 +10,12 @@ data class Cell(val page: Int, val x: Int, val y: Int)
 sealed interface Where {
     data class OnPage(val page: Int, val x: Int, val y: Int, val spanX: Int, val spanY: Int) : Where
     data class InDock(val index: Int) : Where
+
+    /**
+     * Inside the folder [folder] (named [name]) at [index]; [dissolvedInto] is the item the folder became when the
+     * removal left it with one, so Undo can make the folder again in its place.
+     */
+    data class InFolder(val folder: Long, val index: Int, val name: String = "", val dissolvedInto: Long? = null) : Where
 }
 
 /** A layout after a drop, and where a page index of before the drop is now (empty pages went). */
@@ -98,8 +104,70 @@ object LayoutOps {
             return withGrid(layout, size, grid.copy(pages = pages)) to
                 Removed(placed.item, Where.OnPage(pageIndex, placed.x, placed.y, placed.spanX, placed.spanY))
         }
-        return layout to null
+        // Inside a folder on a page or in the dock: out of it; a folder left with one item becomes that item (SPEC §8.3)
+        var removed: Removed? = null
+        val after = mapTopLevel(layout, size) { item ->
+            if (item !is FolderItem || removed != null) return@mapTopLevel item
+            val index = item.items.indexOfFirst { it.id == id }
+            if (index < 0) return@mapTopLevel item
+            val left = item.items.filterIndexed { i, _ -> i != index }
+            removed = Removed(item.items[index], Where.InFolder(item.id, index, item.name, left.singleOrNull()?.id))
+            if (left.size == 1) left.single() else item.copy(items = left)
+        }
+        return if (removed != null) after to removed else layout to null
     }
+
+    /** Every item on the pages and in the dock through [transform] (the same item to keep it), places kept. */
+    private fun mapTopLevel(layout: Layout, size: String, transform: (Item) -> Item): Layout {
+        val grid = grid(layout, size)
+        val pages = grid?.pages?.map { page -> page.copy(items = page.items.map { it.copy(item = transform(it.item)) }) }
+        val mapped = layout.copy(dock = layout.dock.map(transform))
+        return if (grid != null && pages != null) withGrid(mapped, size, grid.copy(pages = pages)) else mapped
+    }
+
+    /** Whether [id] stands on a page or in the dock (not inside a folder). */
+    private fun contains(layout: Layout, id: Long, size: String): Boolean =
+        layout.dock.any { it.id == id } || grid(layout, size)?.pages?.any { page -> page.items.any { it.item.id == id } } == true
+
+    /** The folder [id] on a page or in the dock. */
+    fun folder(layout: Layout, id: Long, size: String = Layout.COMPACT): FolderItem? {
+        (layout.dock.firstOrNull { it.id == id } as? FolderItem)?.let { return it }
+        return grid(layout, size)?.pages?.firstNotNullOfOrNull { page -> page.items.firstOrNull { it.item.id == id }?.item as? FolderItem }
+    }
+
+    /**
+     * A dragged [item] dropped on the icon [target] (SPEC §8.1): taken from where it was ([from]), then a new folder
+     * [folderId] named [name] in the target's place holding both, or added at the end when the target is a folder.
+     * Nothing changes when the target is gone meanwhile (it was the dragged item's own folder, now dissolved).
+     */
+    fun merge(layout: Layout, item: Item, from: Long?, target: Long, folderId: Long, name: String, size: String = Layout.COMPACT): Dropped {
+        val base = from?.let { remove(layout, it, size).first } ?: layout
+        var found = false
+        val merged = mapTopLevel(base, size) { existing ->
+            when {
+                existing.id != target -> existing
+                existing is FolderItem -> existing.copy(items = existing.items + item).also { found = true }
+                else -> FolderItem(folderId, name, listOf(existing, item)).also { found = true }
+            }
+        }
+        if (!found) return Dropped(layout) { it }
+        val grid = grid(merged, size) ?: return Dropped(merged) { it }
+        val (kept, pageAfter) = dropEmptyPagesMapped(grid)
+        return Dropped(withGrid(merged, size, kept), pageAfter)
+    }
+
+    /** The folder [id] named [name] (SPEC §8.4; empty allowed). */
+    fun rename(layout: Layout, id: Long, name: String, size: String = Layout.COMPACT): Layout =
+        mapTopLevel(layout, size) { if (it.id == id && it is FolderItem) it.copy(name = name) else it }
+
+    /** In the folder [id], the item [item] moved to [index] (SPEC §8.3: drag to reorder). */
+    fun reorder(layout: Layout, id: Long, item: Long, index: Int, size: String = Layout.COMPACT): Layout =
+        mapTopLevel(layout, size) { existing ->
+            if (existing.id != id || existing !is FolderItem) return@mapTopLevel existing
+            val moving = existing.items.firstOrNull { it.id == item } ?: return@mapTopLevel existing
+            val rest = existing.items.filter { it.id != item }
+            existing.copy(items = rest.toMutableList().apply { add(index.coerceIn(0, rest.size), moving) })
+        }
 
     /**
      * Undo of a removal (LOGIKA §12.4): back in the same place if it is free, else the nearest free one on that page,
@@ -107,6 +175,25 @@ object LayoutOps {
      */
     fun undo(layout: Layout, removed: Removed, size: String = Layout.COMPACT): Layout = when (val where = removed.where) {
         is Where.InDock -> layout.copy(dock = layout.dock.toMutableList().apply { add(where.index.coerceIn(0, layout.dock.size), removed.item) })
+        // Back into its folder; when the folder went (it was left with one item), the folder again in that item's place;
+        // when even that item is gone, to the first free place
+        is Where.InFolder -> if (folder(layout, where.folder, size) == null && where.dissolvedInto != null && contains(layout, where.dissolvedInto, size)) {
+            mapTopLevel(layout, size) { existing ->
+                if (existing.id != where.dissolvedInto) return@mapTopLevel existing
+                val items = mutableListOf(existing).apply { add(where.index.coerceIn(0, 1), removed.item) }
+                FolderItem(where.folder, where.name, items)
+            }
+        } else if (folder(layout, where.folder, size) != null) {
+            mapTopLevel(layout, size) { existing ->
+                if (existing.id == where.folder && existing is FolderItem) {
+                    existing.copy(items = existing.items.toMutableList().apply { add(where.index.coerceIn(0, existing.items.size), removed.item) })
+                } else {
+                    existing
+                }
+            }
+        } else {
+            addToFirstFree(layout, removed.item, size).first
+        }
         is Where.OnPage -> {
             val grid = grid(layout, size) ?: return layout
             val w = minOf(where.spanX, grid.columns)
@@ -178,11 +265,14 @@ object LayoutOps {
      * pages left empty gone (except the first).
      */
     fun dropOnPage(layout: Layout, item: Item, from: Long?, page: Int, landing: Landing.Place, spanX: Int = 1, spanY: Int = 1, size: String = Layout.COMPACT): Dropped {
-        val base = from?.let { remove(layout, it, size).first } ?: layout
+        val (base, removed) = from?.let { remove(layout, it, size) } ?: (layout to null)
+        // Taken out of a folder of two: the folder became its other item, which takes the folder's move
+        val dissolved = (removed?.where as? Where.InFolder)?.let { where -> where.dissolvedInto?.let { where.folder to it } }
+        val moves = if (dissolved == null) landing.moves else landing.moves.mapKeys { (id, _) -> if (id == dissolved.first) dissolved.second else id }
         val grid = grid(base, size) ?: return Dropped(layout) { it }
         val pages = grid.pages.toMutableList()
         while (pages.size <= page) pages += Page()
-        val moved = pages[page].items.map { placed -> landing.moves[placed.item.id]?.let { placed.copy(x = it.x, y = it.y) } ?: placed }
+        val moved = pages[page].items.map { placed -> moves[placed.item.id]?.let { placed.copy(x = it.x, y = it.y) } ?: placed }
         pages[page] = Page(moved + Placed(item, landing.cell.x, landing.cell.y, spanX, spanY))
         val (kept, pageAfter) = dropEmptyPagesMapped(grid.copy(pages = pages))
         return Dropped(withGrid(base, size, kept), pageAfter)

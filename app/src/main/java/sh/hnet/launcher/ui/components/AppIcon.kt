@@ -3,6 +3,7 @@ package sh.hnet.launcher.ui.components
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -105,6 +106,42 @@ private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Mo
             Image(bitmap, contentDescription = null, modifier = Modifier.matchParentSize().clip(shape))
         } else {
             Box(Modifier.matchParentSize().clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh))
+        }
+    }
+}
+
+/** The previews' margin and gap in a folder's icon, as fractions of its size (SPEC §8.2). */
+private const val FOLDER_MARGIN = 0.13f
+private const val FOLDER_GAP = 0.05f
+
+/**
+ * A folder's icon (SPEC §8.2): the launcher's shape in `surfaceContainerHigh` over the icons' shadow, with up to four
+ * of its apps as previews in a 2 × 2 grid, in the folder's order. Opaque, so it reads on any wallpaper.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun FolderIcon(previews: List<AppEntry>, size: Dp, modifier: Modifier = Modifier) {
+    val icons = iconCache()
+    val sizePx = with(LocalDensity.current) { size.roundToPx() }
+    val polygon = iconShapePolygon
+    val shape = polygon.toShape()
+    val shadow = remember(polygon, sizePx) { icons.shadow(polygon, sizePx) }
+    val margin = size * FOLDER_MARGIN
+    val gap = size * FOLDER_GAP
+    val preview = (size - margin * 2 - gap) / 2
+    Box(
+        modifier
+            .size(size)
+            .drawBehind { drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) }
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        previews.take(4).forEachIndexed { index, entry ->
+            AppIcon(
+                entry,
+                preview,
+                Modifier.offset(margin + (preview + gap) * (index % 2), margin + (preview + gap) * (index / 2)),
+            )
         }
     }
 }
