@@ -26,6 +26,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -267,11 +270,28 @@ private fun FolderName(saved: String, editing: Boolean, name: String, onEdit: ()
     if (editing) {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
+        // The cursor after the name (the owner, 9 Dec 2026), and Clear once there is something to clear
+        var value by remember { mutableStateOf(TextFieldValue(name, TextRange(name.length))) }
         Box(Modifier.fillMaxWidth().height(HEADER_HEIGHT).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
             OutlinedTextField(
-                value = name,
-                onValueChange = onName,
+                value = value,
+                onValueChange = {
+                    value = it
+                    onName(it.text)
+                },
                 label = { Text(stringResource(R.string.label_folder_name)) },
+                trailingIcon = if (value.text.isNotEmpty()) {
+                    {
+                        IconButton(onClick = {
+                            value = TextFieldValue("")
+                            onName("")
+                        }) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.content_description_clear))
+                        }
+                    }
+                } else {
+                    null
+                },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { onDone() }),

@@ -58,6 +58,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -69,6 +72,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
@@ -168,6 +172,9 @@ fun AppDrawer(
     modifier: Modifier = Modifier,
     /** The defaults' card at the top of the personal list (SPEC §13.4), when there is one. */
     defaultsCard: (@Composable () -> Unit)? = null,
+    /** How far the field stands off its place now (it rises from the home screen's field), and where its place is. */
+    fieldShift: () -> Float = { 0f },
+    onFieldPlaced: (LayoutCoordinates) -> Unit = {},
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val order = remember(locale) { DrawerOrder(locale) }
@@ -335,7 +342,15 @@ fun AppDrawer(
                     query = query,
                     hint = stringResource(if (mode == SheetMode.SEARCH) R.string.hint_search else R.string.hint_search_apps),
                     onSearch = enter,
-                    modifier = Modifier.padding(horizontal = 16.dp).focusRequester(focus),
+                    risingHint = stringResource(R.string.hint_search),
+                    rise = { drawer.progress },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        // Its place in the sheet (before its own shift), then the shift: it rises with the sheet from the
+                        // home screen's field and becomes this one (SPEC §6.1, the owner, 9 Dec 2026)
+                        .onGloballyPositioned(onFieldPlaced)
+                        .graphicsLayer { translationY = fieldShift() }
+                        .focusRequester(focus),
                 )
                 if (hasWork && mode == SheetMode.DRAWER) {
                     ProfileSwitch(profile, onChoose = { chosen = it }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
@@ -446,19 +461,44 @@ private fun ProfileSwitch(profile: Profile, onChoose: (Profile) -> Unit, modifie
 /** The sheet's field (SPEC §9.3): M3's search input one level above the sheet (`surfaceContainerHighest`), full radius; Clear once something is typed. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SearchField(query: TextFieldState, hint: String, onSearch: () -> Unit, modifier: Modifier = Modifier) {
+internal fun SearchField(
+    query: TextFieldState,
+    hint: String,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    /**
+     * Rising from the home screen's field ([rise] 0 there, 1 in the sheet): it starts as that field – its color and
+     * [risingHint] – and becomes this one on the way (the owner, 9 Dec 2026: one field, its text changing).
+     */
+    risingHint: String? = null,
+    rise: () -> Float = { 1f },
+    /** Another color than the sheet's field (the home screen's field, which is this one drawn there). */
+    color: Color? = null,
+) {
     // The field alone, without M3's expanding search bar: the sheet itself is the expanded view
     val barState = rememberSearchBarState()
+    val from = MaterialTheme.colorScheme.surfaceContainerHigh
+    val to = MaterialTheme.colorScheme.surfaceContainerHighest
     Surface(
         shape = SearchBarDefaults.inputFieldShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        modifier = modifier.fillMaxWidth(),
+        color = Color.Transparent,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(SearchBarDefaults.inputFieldShape)
+            .drawBehind { drawRect(color ?: if (risingHint == null) to else lerp(from, to, rise().coerceIn(0f, 1f))) },
     ) {
         SearchBarDefaults.InputField(
             textFieldState = query,
             searchBarState = barState,
             onSearch = { onSearch() },
-            placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = {
+                Box {
+                    if (risingHint != null) {
+                        Text(risingHint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = 1f - rise().coerceIn(0f, 1f) })
+                    }
+                    Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = if (risingHint == null) 1f else rise().coerceIn(0f, 1f) })
+                }
+            },
             leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
             trailingIcon = if (query.text.isNotEmpty()) {
                 {

@@ -123,6 +123,17 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import sh.hnet.launcher.LauncherApplication
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import sh.hnet.launcher.ui.components.folderSlot
 import sh.hnet.launcher.ui.components.FOLDER_PREVIEW
 import sh.hnet.launcher.ui.drawer.DefaultsCardView
@@ -216,6 +227,7 @@ fun HomeScreen(
         dissolved
     }
     val drawerTargets = remember { DrawerTargets() }
+    val risingField = remember { RisingField() }
     val widgetFrame = remember { WidgetFrame() }
     fun openFolderAt(folder: FolderItem, bounds: Rect, docked: Boolean, drawerProfile: Profile? = null) {
         openFolder = OpenFolder(folder.id, bounds, docked, drawerProfile)
@@ -1131,6 +1143,7 @@ fun HomeScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 4.dp
         val travelPx = with(density) { (maxHeight - top).toPx() }
+        val topPx = with(density) { top.toPx() }
         // The icon size (SPEC §4.2): as set (48, 56 or 64 dp), but no wider than the cell less 12 dp, and small enough
         // that icon, gap and labels fit a row at the font scale in use; the dock and the drawer use the same
         val columns = grid?.columns ?: 4
@@ -1268,7 +1281,15 @@ fun HomeScreen(
                         }
                         if (searchFieldOn) {
                             Spacer(Modifier.height(24.dp))
-                            SearchField(onClick = { drawer.openSearch() }, modifier = Modifier.padding(horizontal = 16.dp))
+                            SearchField(
+                                onClick = { drawer.openSearch() },
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp)
+                                    // Where the sheet's field starts its rise: this field's place with the sheet closed;
+                                    // as the sheet opens this one is gone – the sheet's field is it, on its way up
+                                    .onGloballyPositioned { if (drawer.progress == 0f) risingField.from = it.boundsInWindow().top }
+                                    .graphicsLayer { alpha = if (drawer.progress > 0f && risingField.ready) 0f else 1f },
+                            )
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -1299,6 +1320,8 @@ fun HomeScreen(
                         scaleY = scale
                         transformOrigin = TransformOrigin(0.5f, 0f)
                     }
+                    // Inside the layer: the field's place in the sheet doesn't move with the sheet
+                    .onGloballyPositioned { risingField.sheet = it }
                     .background(sheetColor, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     // The sheet takes every touch on it: nothing reaches the home screen under it
                     .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) }),
@@ -1330,6 +1353,12 @@ fun HomeScreen(
                         drawerFolders = layout?.drawerFolders.orEmpty(),
                         onOpenFolder = { folder, bounds, profile -> openFolderAt(folder, bounds, docked = false, drawerProfile = profile) },
                         iconSize = iconSize,
+                        // The field rises from the home screen's field as the sheet opens, and goes back down into it
+                        fieldShift = {
+                            val shift = risingField.shift(topPx, travelPx)
+                            shift * (1f - drawer.progress)
+                        },
+                        onFieldPlaced = { risingField.inField = it },
                         defaultsCard = defaultsCard?.let { card ->
                             {
                                 DefaultsCardView(
@@ -1530,21 +1559,65 @@ private const val DRAWER_OPACITY = 0.8f
  */
 @Composable
 private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(painterResource(R.drawable.ic_search), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(16.dp))
-        Text(stringResource(R.string.hint_search), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    // The sheet's own field, read-only (the owner, 9 Dec 2026): when the sheet's field rises from here, it is the same
+    // field to the pixel – its icon and text where these are; a tap anywhere on it opens search
+    val nothing = rememberTextFieldState()
+    Box(modifier.fillMaxWidth()) {
+        sh.hnet.launcher.ui.drawer.SearchField(nothing, stringResource(R.string.hint_search), onSearch = {}, color = MaterialTheme.colorScheme.surfaceContainerHigh)
+        // The ripple on a tap only, not while held (the owner, 9 Dec 2026): a hold is the start of a swipe, and the field
+        // goes when the drawer moves – a ripple growing under the finger was cut off there
+        val taps = remember { MutableInteractionSource() }
+        val scope = rememberCoroutineScope()
+        val open by rememberUpdatedState(onClick)
+        Box(
+            Modifier
+                .matchParentSize()
+                .clip(CircleShape)
+                .indication(taps, ripple())
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { at ->
+                        scope.launch {
+                            val press = PressInteraction.Press(at)
+                            taps.emit(press)
+                            taps.emit(PressInteraction.Release(press))
+                        }
+                        open()
+                    })
+                }
+                .semantics {
+                    role = Role.Button
+                    onClick {
+                        open()
+                        true
+                    }
+                },
+        )
     }
 }
 
 /** A bounds in the window as the system takes it; none for an empty one (Enter in search has no icon to grow from). */
 private fun Rect.toWindowRect(): android.graphics.Rect? = if (isEmpty) null else roundToIntRect().toAndroidRect()
+
+/**
+ * The search field's rise (SPEC §6.1): the home screen's field where it is with the sheet closed ([from], in the
+ * window), and the sheet's field's place in the sheet ([sheet], [inField]); the offset that puts the sheet's field on
+ * the home screen's one with the sheet closed, shrinking to nothing as it opens.
+ */
+class RisingField {
+    // State: a new opening's places redraw what depends on them (no frame with the field nowhere)
+    var from by mutableFloatStateOf(Float.NaN)
+    var sheet by mutableStateOf<LayoutCoordinates?>(null)
+    var inField by mutableStateOf<LayoutCoordinates?>(null)
+
+    /** Whether the sheet's field stands where it can take the home screen's field's place now. */
+    val ready: Boolean get() = !from.isNaN() && sheet?.isAttached == true && inField?.isAttached == true
+
+    fun shift(top: Float, travel: Float): Float {
+        val sheetNow = sheet?.takeIf { it.isAttached } ?: return 0f
+        val fieldNow = inField?.takeIf { it.isAttached } ?: return 0f
+        if (from.isNaN()) return 0f
+        val inSheet = sheetNow.localPositionOf(fieldNow, Offset.Zero).y
+        // Closed, the sheet stands a travel below its place: the field would be there
+        return from - (top + inSheet) - travel
+    }
+}
