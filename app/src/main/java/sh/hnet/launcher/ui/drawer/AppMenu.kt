@@ -2,6 +2,21 @@
 
 package sh.hnet.launcher.ui.drawer
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import sh.hnet.launcher.ui.components.AppIcon
+import sh.hnet.launcher.notifications.NotificationInfo
+import sh.hnet.launcher.LauncherApplication
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBox
+import android.text.format.DateUtils
+import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
@@ -70,8 +85,8 @@ private val MENU_WIDTH = 268.dp
 
 /**
  * An app's menu in the drawer and in search results (SPEC §10.1–10.2), the family's `DropdownMenuPopup` with groups:
- * the app's shortcuts (when it has any), App info, and Uninstall in a group of its own in `error` (only for an app
- * that can be uninstalled). Widgets (when it has any), App info, Hide, and Add to home screen in the drawer or Remove
+ * the app's shortcuts (when it has any), its newest notification (with notification access, SPEC §12), App info,
+ * and Uninstall in a group of its own in `error` (only for an app that can be uninstalled). Widgets (when it has any), App info, Hide, and Add to home screen in the drawer or Remove
  * on the home screen.
  */
 @Composable
@@ -98,17 +113,22 @@ fun AppMenu(
     // Fading out under the lifted shortcut, not vanishing
     val presence by animateFloatAsState(if (lifted) 0f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "menu")
     if (expanded) LaunchedEffect(entry.key) { widgets = actions.hasWidgets(entry) }
-    val groups = buildList {
-        if (shortcuts.isNotEmpty()) add(0)
-        add(1)
-        if (entry.canUninstall) add(2)
-    }
     DropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = { if (!lifted) onDismiss() },
         // Unseen while held and while it goes after the drag (no flash of the whole menu)
         modifier = Modifier.graphicsLayer { alpha = if (!expanded) 0f else presence },
     ) {
+        // Read only while the menu shows (every icon has one, closed): the app's newest notification, with access
+        val app = LocalContext.current.applicationContext as LauncherApplication
+        val notified by app.notifications.byApp.collectAsStateWithLifecycle()
+        val notification = notified[entry.key.packageName to entry.user]?.firstOrNull()
+        val groups = buildList {
+            if (shortcuts.isNotEmpty()) add(0)
+            if (notification != null) add(3)
+            add(1)
+            if (entry.canUninstall) add(2)
+        }
         groups.forEachIndexed { groupIndex, group ->
             if (groupIndex > 0) Spacer(Modifier.height(MenuDefaults.GroupSpacing))
             DropdownMenuGroup(shapes = MenuDefaults.groupShape(groupIndex, groups.size), modifier = Modifier.width(MENU_WIDTH)) {
@@ -198,6 +218,12 @@ fun AppMenu(
                             )
                         }
                     }
+                    3 -> if (notification != null) {
+                        // An older one, after this is dismissed, takes its place afresh; so does this one posted again
+                        key(notification.key, notification.postTime) {
+                            MenuNotification(entry, notification, onDismissMenu = onDismiss)
+                        }
+                    }
                     else -> {
                         val error = MaterialTheme.colorScheme.error
                         DropdownMenuItem(
@@ -215,3 +241,60 @@ fun AppMenu(
         }
     }
 }
+
+/**
+ * The app's newest notification in its menu (SPEC §10.1): the app's icon, the title with the time, the text in one
+ * line; a tap opens it as the shade would, a swipe sideways dismisses it (when it can be).
+ */
+@Composable
+private fun MenuNotification(entry: AppEntry, notification: NotificationInfo, onDismissMenu: () -> Unit) {
+    val app = LocalContext.current.applicationContext as LauncherApplication
+    val state = rememberSwipeToDismissBoxState()
+    val scope = rememberCoroutineScope()
+    val justNow = stringResource(R.string.label_now)
+    val time = remember(notification.postTime) {
+        val now = System.currentTimeMillis()
+        // Under a minute "now", not "0 min ago"
+        if (now - notification.postTime < DateUtils.MINUTE_IN_MILLIS) {
+            justNow
+        } else {
+            DateUtils.getRelativeTimeSpanString(notification.postTime, now, DateUtils.MINUTE_IN_MILLIS, DateUtils.FORMAT_ABBREV_RELATIVE).toString()
+        }
+    }
+    SwipeToDismissBox(
+        state = state,
+        backgroundContent = {},
+        gesturesEnabled = notification.clearable,
+        // Not dismissed (access gone meanwhile): back in place, not an empty row
+        onDismiss = { if (!app.notifications.dismiss(notification)) scope.launch { state.reset() } },
+    ) {
+        DropdownMenuItem(
+            text = {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            // Without a title, the app's name
+                            notification.title?.toString()?.takeIf { it.isNotBlank() } ?: entry.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(time, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                    notification.text?.let { text ->
+                        Text(text.toString(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            },
+            leadingIcon = { AppIcon(entry, 24.dp) },
+            shape = MenuDefaults.itemShape(0, 1).shape,
+            onClick = {
+                onDismissMenu()
+                app.notifications.open(notification)
+            },
+        )
+    }
+}
+

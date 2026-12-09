@@ -1,5 +1,13 @@
 package sh.hnet.launcher.ui.settings
 
+import sh.hnet.launcher.ui.components.settingsRowColors
+import sh.hnet.launcher.ui.components.RowIcon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.SegmentedListItem
+import android.content.ActivityNotFoundException
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import sh.hnet.launcher.ui.components.SettingsSwitchRow
 import sh.hnet.launcher.ui.components.SettingsGroup
 import sh.hnet.launcher.ui.components.LocalThemedIcons
@@ -61,7 +69,8 @@ fun shapeName(shape: IconShape): String = stringResource(
 /**
  * Settings › Icons (SPEC §15.4): the shape, as tiles in a connected row, each the default phone app's icon in that
  * shape with its name, the chosen one on `secondaryContainer`; themed icons, on the home screen only or in the drawer
- * too (owner, 9 Dec 2026), the tiles showing the choice. The notification dots come with stage 6b (SPEC §20).
+ * too (owner, 9 Dec 2026), the tiles showing the choice; Notifications: the dots' switch and the access check row
+ * (SPEC §12, §15.4).
  */
 @Composable
 fun IconSettingsScreen(onBack: () -> Unit) {
@@ -74,6 +83,13 @@ fun IconSettingsScreen(onBack: () -> Unit) {
     val sample = list.of(Profile.MAIN).let { main -> main.firstOrNull { it.key.packageName == phone } ?: main.firstOrNull() }
     val themedOrNull by app.preferences.themedIcons.collectAsStateWithLifecycle(null)
     val themedInDrawerOrNull by app.preferences.themedIconsInDrawer.collectAsStateWithLifecycle(null)
+    val dots by app.preferences.notificationDots.collectAsStateWithLifecycle(true)
+    val access by app.notifications.access.collectAsStateWithLifecycle()
+    // Granted or taken away in the system's settings: asked again on every return
+    LifecycleResumeEffect(Unit) {
+        app.notifications.refreshAccess()
+        onPauseOrDispose {}
+    }
     SettingsPage(title = stringResource(R.string.title_icons), onBack = onBack) {
         // Shown once read: no switch moving and no tile changing in the first frames
         val themed = themedOrNull ?: return@SettingsPage
@@ -108,6 +124,12 @@ fun IconSettingsScreen(onBack: () -> Unit) {
                     SettingsSwitchRow(shapes, R.drawable.ic_apps, stringResource(R.string.title_themed_icons_drawer), themedInDrawer, onCheckedChange = { scope.launch { app.preferences.setThemedIconsInDrawer(it) } })
                 }
             }
+        }
+        SettingsGroup(stringResource(R.string.title_group_notifications)) {
+            row { shapes ->
+                SettingsSwitchRow(shapes, R.drawable.ic_notifications, stringResource(R.string.title_dots), dots, onCheckedChange = { scope.launch { app.preferences.setNotificationDots(it) } })
+            }
+            row { shapes -> NotificationAccessRow(shapes, access) }
         }
     }
 }
@@ -150,3 +172,45 @@ private fun ShapeTile(shape: IconShape, sample: AppEntry?, selected: Boolean, fi
         )
     }
 }
+
+/**
+ * The family's check row for notification access (SPEC §15.4): without it the icon on `errorContainer` and a link to
+ * the system's page for granting it; with it a plain row saying so, with no action.
+ */
+@Composable
+private fun NotificationAccessRow(shapes: ListItemShapes, granted: Boolean) {
+    val context = LocalContext.current
+    val app = context.applicationContext as LauncherApplication
+    if (granted) {
+        // A plain row, not a disabled one: nothing to do, nothing greyed out
+        SegmentedListItem(
+            shapes = shapes,
+            colors = settingsRowColors(),
+            leadingContent = { RowIcon(R.drawable.ic_notifications) },
+        ) {
+            Text(stringResource(R.string.title_dots_access))
+        }
+    } else {
+        SegmentedListItem(
+            onClick = {
+                try {
+                    context.startActivity(app.notifications.accessIntent())
+                } catch (_: ActivityNotFoundException) {
+                    try {
+                        context.startActivity(app.notifications.fallbackAccessIntent())
+                    } catch (_: ActivityNotFoundException) {
+                        // A system without the page: nothing to open
+                    }
+                }
+            },
+            shapes = shapes,
+            colors = settingsRowColors(),
+            leadingContent = { RowIcon(R.drawable.ic_notifications_off, error = true) },
+            trailingContent = { Icon(painterResource(R.drawable.ic_open_in_new), contentDescription = null) },
+            supportingContent = { Text(stringResource(R.string.desc_dots_no_access), color = MaterialTheme.colorScheme.error) },
+        ) {
+            Text(stringResource(R.string.title_dots_no_access))
+        }
+    }
+}
+

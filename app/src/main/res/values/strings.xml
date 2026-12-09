@@ -202,4 +202,10 @@
     <string name="title_themed_icons">Themed icons</string>
     <string name="desc_themed_icons">In the theme’s colors</string>
     <string name="title_themed_icons_drawer">Also in the app drawer</string>
+    <string name="title_group_notifications">Notifications</string>
+    <string name="title_dots">Notification dots</string>
+    <string name="title_dots_no_access">Notification access – not granted</string>
+    <string name="title_dots_access">Notification access – granted</string>
+    <string name="desc_dots_no_access">Without it, no dots appear. Grant it in the system settings.</string>
+    <string name="label_now">now</string>
 </resources>

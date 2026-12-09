@@ -66,6 +66,13 @@ class Preferences(private val context: Context) {
         context.settings.edit { it[THEMED_ICONS_IN_DRAWER] = enabled }
     }
 
+    /** Settings › Icons › Notification dots (SPEC §12): on by default, shown only with notification access. */
+    val notificationDots: Flow<Boolean> = context.settings.data.map { it[NOTIFICATION_DOTS] ?: true }.distinctUntilChanged()
+
+    suspend fun setNotificationDots(enabled: Boolean) {
+        context.settings.edit { it[NOTIFICATION_DOTS] = enabled }
+    }
+
     /** Settings › Icons › Shape (SPEC §4.2): the circle by default. */
     val iconShape: Flow<IconShape> = context.settings.data.map { IconShape.of(it[ICON_SHAPE]) }.distinctUntilChanged()
 
@@ -149,6 +156,7 @@ class Preferences(private val context: Context) {
         val LABELS = booleanPreferencesKey("labels")
         val TWO_LINE_LABELS = booleanPreferencesKey("two_line_labels")
         val THEMED_ICONS = booleanPreferencesKey("themed_icons")
+        val NOTIFICATION_DOTS = booleanPreferencesKey("notification_dots")
         val THEMED_ICONS_IN_DRAWER = booleanPreferencesKey("themed_icons_in_drawer")
         val SEARCH_FIELD = booleanPreferencesKey("search_field")
         val SWIPE_DOWN = booleanPreferencesKey("swipe_down")

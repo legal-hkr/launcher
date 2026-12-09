@@ -1,5 +1,8 @@
 package sh.hnet.launcher
 
+import androidx.compose.runtime.remember
+import sh.hnet.launcher.ui.components.LocalNotificationDots
+import sh.hnet.launcher.ui.components.NotificationDots
 import sh.hnet.launcher.ui.components.LocalDrawerThemedIcons
 import sh.hnet.launcher.ui.components.LocalThemedIcons
 import android.app.ActivityManager
@@ -79,11 +82,16 @@ class HomeActivity : ComponentActivity() {
                 // As the shape: themed icons known before the first icon is drawn (no colored icons first)
                 val themed by app.preferences.themedIcons.collectAsStateWithLifecycle(null)
                 val themedInDrawer by app.preferences.themedIconsInDrawer.collectAsStateWithLifecycle(null)
+                // Notifications (SPEC §12): dots with the setting and access, the menu's notification with access
+                val notified by app.notifications.byApp.collectAsStateWithLifecycle()
+                val access by app.notifications.access.collectAsStateWithLifecycle()
+                val dotsOn by app.preferences.notificationDots.collectAsStateWithLifecycle(true)
+                val dots = remember(notified, access, dotsOn) { NotificationDots(if (access && dotsOn) notified.keys else emptySet()) }
                 val current = shape
                 val home = themed
                 val drawer = themedInDrawer
                 if (current != null && home != null && drawer != null) {
-                    CompositionLocalProvider(LocalIconShape provides current, LocalThemedIcons provides home, LocalDrawerThemedIcons provides (home && drawer)) {
+                    CompositionLocalProvider(LocalIconShape provides current, LocalThemedIcons provides home, LocalDrawerThemedIcons provides (home && drawer), LocalNotificationDots provides dots) {
                         HomeScreen(
                             blurSupported = blurSupported.value,
                             darkText = darkText.value,
@@ -101,6 +109,8 @@ class HomeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         (application as LauncherApplication).apps.onHomeResumed()
+        // Notification access is granted and taken away in the system's settings
+        (application as LauncherApplication).notifications.refreshAccess()
     }
 
     override fun onNewIntent(intent: Intent) {

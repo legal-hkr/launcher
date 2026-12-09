@@ -8,6 +8,7 @@ import sh.hnet.launcher.apps.AppRepository
 import sh.hnet.launcher.data.RecentAppsStore
 import sh.hnet.launcher.icons.IconCache
 import sh.hnet.launcher.layout.HomeModel
+import sh.hnet.launcher.notifications.Notifications
 import sh.hnet.launcher.widgets.Widgets
 
 /** The launcher's state lives in the process, not in an activity (LOGIKA §1): the home screen and the settings share it. */
@@ -26,4 +27,6 @@ class LauncherApplication : Application() {
     val widgets: Widgets by lazy { Widgets(this) }
 
     val home: HomeModel by lazy { HomeModel(this, appScope, apps, preferences, widgets) }
+
+    val notifications: Notifications by lazy { Notifications(this) }
 }

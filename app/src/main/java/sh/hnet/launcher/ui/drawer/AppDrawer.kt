@@ -1,5 +1,6 @@
 package sh.hnet.launcher.ui.drawer
 
+import sh.hnet.launcher.ui.components.LocalNotificationDots
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import sh.hnet.launcher.ui.home.Drag
@@ -688,6 +689,7 @@ internal fun AppCell(
                         iconBounds = it.boundsInWindow()
                         if (mergeKey != null) targets.centers[mergeKey] = iconBounds.center
                     },
+                dot = LocalNotificationDots.current.has(entry),
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -765,6 +767,7 @@ private fun DrawerFolderCell(entry: DrawerEntry.Folder, iconSize: Dp, highlighte
                         targets.centers[id] = bounds.center
                     },
                 incoming = foldingProgress(merging),
+                dot = LocalNotificationDots.current.any(entry.previews),
             )
         }
         Spacer(Modifier.height(6.dp))

@@ -2,6 +2,7 @@
 
 package sh.hnet.launcher.ui.home
 
+import sh.hnet.launcher.ui.components.LocalNotificationDots
 import sh.hnet.launcher.ui.components.folderColor
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.semantics.onLongClick
@@ -622,6 +623,7 @@ private fun HomeFolder(
                     }
                     .onGloballyPositioned { bounds = it.boundsInWindow() },
                 incoming = incoming,
+                dot = LocalNotificationDots.current.any(previews),
             )
         }
         if (labelWidth != null) {
@@ -712,6 +714,7 @@ private fun HomeIcon(item: AppItem, source: DragSource, page: Int?, entry: AppEn
                     // icon is about to join it
                     .graphicsLayer { intoFolder(folding, iconPx, held.value) }
                     .onGloballyPositioned { bounds = it.boundsInWindow() },
+                dot = LocalNotificationDots.current.has(entry),
             )
         }
         if (labelWidth != null) {

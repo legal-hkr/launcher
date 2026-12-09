@@ -1,5 +1,6 @@
 package sh.hnet.launcher.ui.home
 
+import sh.hnet.launcher.ui.components.LocalNotificationDots
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -367,6 +368,7 @@ private fun FolderCell(item: AppItem, entry: AppEntry, iconSize: Dp, cellWidth: 
                     scaleY = held.value
                 }
                 .onGloballyPositioned { bounds = it.boundsInWindow() },
+            dot = LocalNotificationDots.current.has(entry),
         )
         Spacer(Modifier.height(6.dp))
         Text(

@@ -1,5 +1,10 @@
 package sh.hnet.launcher.ui.components
 
+import androidx.compose.runtime.Immutable
+import android.os.UserHandle
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -78,7 +83,7 @@ private fun iconCache(): IconCache = (LocalContext.current.applicationContext as
  * in `surfaceContainerHigh`, so nothing jumps when it arrives.
  */
 @Composable
-fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier) {
+fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier, dot: Boolean = false) {
     val icons = iconCache()
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
     val badge = remember(entry.user, sizePx) { if (entry.key.profile == Profile.MAIN) null else icons.profileBadge(entry.user, sizePx) }
@@ -109,8 +114,13 @@ fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier) {
         }
         // The work profile's badge stands over the icon, outside its shape (the shape would cut it)
         badge?.let { Image(it, contentDescription = null, modifier = Modifier.matchParentSize()) }
+        NotificationDot(dot, size, ring = !(themed && monochrome?.isPresent == true))
     }
 }
+
+private const val DOT_FILL = 0.225f
+private const val DOT_RING = 0.014f
+private const val DIAGONAL = 0.70710677f
 
 /**
  * A shortcut's icon in the launcher's shape, with its app's icon as a badge at the bottom end, ringed in [ringColor]
@@ -181,6 +191,53 @@ private fun ThemedIcon(monochrome: ImageBitmap, size: Dp) {
 }
 
 /**
+ * The apps with a dot (SPEC §12), by package and user: equal to the last value while the same apps have
+ * notifications, so a new notification of an app that has a dot already recomposes nothing.
+ */
+@Immutable
+data class NotificationDots(private val apps: Set<Pair<String, UserHandle>> = emptySet()) {
+    fun has(entry: AppEntry): Boolean = (entry.key.packageName to entry.user) in apps
+
+    fun any(entries: List<AppEntry>): Boolean = entries.any(::has)
+}
+
+/** Provided by the home screen; none elsewhere. */
+val LocalNotificationDots = compositionLocalOf { NotificationDots() }
+
+/**
+ * A notification dot, as the system's launcher draws it (owner's screenshots, 9 Dec 2026, over SPEC §4.6): `primary`,
+ * 22.5 % of the icon across, its middle on the icon's circle at the top end (45°); no count. On a colored icon a thin
+ * `surface` ring (1.4 % of the icon, outside the color) sets it apart; a themed one needs none, its color filling the
+ * same size (owner, 9 Dec 2026). Grows in and out (`fastSpatial`).
+ */
+@Composable
+private fun BoxScope.NotificationDot(visible: Boolean, iconSize: Dp, ring: Boolean) {
+    val scale by animateFloatAsState(if (visible) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "dot")
+    if (scale <= 0f) return
+    // The same size with or without the ring: without it, the color takes the ring's place too
+    val dot = iconSize * (DOT_FILL + DOT_RING * 2)
+    val fill = if (ring) iconSize * DOT_FILL else dot
+    // The middle on the circle at 45°: (0.5 + 0.5 cos 45°, 0.5 − 0.5 sin 45°) of the icon
+    val middle = 0.5f + 0.5f * DIAGONAL
+    val color = MaterialTheme.colorScheme.primary
+    val ringColor = MaterialTheme.colorScheme.surface
+    Box(
+        Modifier
+            .align(Alignment.TopStart)
+            .offset(x = iconSize * middle - dot / 2, y = iconSize * (1f - middle) - dot / 2)
+            .size(dot)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .drawBehind {
+                if (ring) drawCircle(ringColor)
+                drawCircle(color, radius = fill.toPx() / 2)
+            },
+    )
+}
+
+/**
  * A folder icon's background: `surfaceContainerHigh`, or with themed icons (whose own background that is)
  * `outlineVariant` – lighter in the dark theme, darker in the light one (owner, 9 Dec 2026: the previews melted into
  * the folder, and `surfaceContainerHighest` was too close to tell apart).
@@ -226,7 +283,7 @@ fun folderSlot(count: Int, index: Int): Offset {
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun FolderIcon(previews: List<AppEntry>, size: Dp, modifier: Modifier = Modifier, incoming: Float = 0f) {
+fun FolderIcon(previews: List<AppEntry>, size: Dp, modifier: Modifier = Modifier, incoming: Float = 0f, dot: Boolean = false) {
     val icons = iconCache()
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
     val polygon = iconShapePolygon
@@ -234,33 +291,38 @@ fun FolderIcon(previews: List<AppEntry>, size: Dp, modifier: Modifier = Modifier
     val shadow = remember(polygon, sizePx) { icons.shadow(polygon, sizePx) }
     val preview = size * FOLDER_PREVIEW
     val shown = previews.take(4)
-    Box(
-        modifier
-            .size(size)
-            .drawBehind { drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) }
-            .clip(shape)
-            .background(folderColor()),
-    ) {
-        // An icon about to join ([incoming] 0…1): the previews make room, moving to their places among one more; one
-        // gone or added, they glide to their places among the rest
-        val sizePx = with(LocalDensity.current) { size.toPx() }
-        val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-        shown.forEachIndexed { index, entry ->
-            key(entry.key) {
-                val place = folderSlot(shown.size, index)
-                val fromX by animateFloatAsState(place.x, spec, label = "previewX")
-                val fromY by animateFloatAsState(place.y, spec, label = "previewY")
-                val to = if (shown.size < 4) folderSlot(shown.size + 1, index) else place
-                AppIcon(
-                    entry,
-                    preview,
-                    Modifier.offset {
-                        val x = fromX + (to.x - fromX) * incoming
-                        val y = fromY + (to.y - fromY) * incoming
-                        IntOffset((x * sizePx).roundToInt(), (y * sizePx).roundToInt())
-                    },
-                )
+    // The dot outside the shape's clip
+    Box(modifier.size(size)) {
+        Box(
+            Modifier
+                .size(size)
+                .drawBehind { drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) }
+                .clip(shape)
+                .background(folderColor()),
+        ) {
+            // An icon about to join ([incoming] 0…1): the previews make room, moving to their places among one more; one
+            // gone or added, they glide to their places among the rest
+            val sizePx = with(LocalDensity.current) { size.toPx() }
+            val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+            shown.forEachIndexed { index, entry ->
+                key(entry.key) {
+                    val place = folderSlot(shown.size, index)
+                    val fromX by animateFloatAsState(place.x, spec, label = "previewX")
+                    val fromY by animateFloatAsState(place.y, spec, label = "previewY")
+                    val to = if (shown.size < 4) folderSlot(shown.size + 1, index) else place
+                    AppIcon(
+                        entry,
+                        preview,
+                        Modifier.offset {
+                            val x = fromX + (to.x - fromX) * incoming
+                            val y = fromY + (to.y - fromY) * incoming
+                            IntOffset((x * sizePx).roundToInt(), (y * sizePx).roundToInt())
+                        },
+                    )
+                }
             }
         }
+        // A folder with themed icons is themed itself
+        NotificationDot(dot, size, ring = !LocalThemedIcons.current)
     }
 }
