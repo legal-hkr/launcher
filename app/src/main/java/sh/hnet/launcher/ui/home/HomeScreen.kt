@@ -78,6 +78,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import sh.hnet.launcher.layout.Layout
 import sh.hnet.launcher.ui.components.LocalOpenMenus
 import sh.hnet.launcher.ui.components.OpenMenus
@@ -210,7 +212,7 @@ fun HomeScreen(
             folderProgress.animateTo(0f, folderSpec)
             folderBack = 0f
             // A drag from the panel keeps it (unseen) until it ends: the dragged cell's gesture lives there
-            if (drag.drag?.source != DragSource.FOLDER) openFolder = null
+            if (drag.drag?.source != DragSource.FOLDER && drag.drag?.source != DragSource.MENU) openFolder = null
         }
     }
     val wallpaperScroll by app.preferences.wallpaperScroll.collectAsStateWithLifecycle(true)
@@ -255,7 +257,7 @@ fun HomeScreen(
     LaunchedEffect(Unit) {
         // Home on the home screen: first what is open closes; with nothing open, back to page 1 (SPEC §4.1)
         homePresses.collect { inFront ->
-            val somethingOpen = drawer.isOpen || menus.open > 0 || editing || openFolder != null || widgetFrame.widget != null
+            val somethingOpen = drawer.isOpen || menus.open > 0 || editing || openFolder != null || widgetFrame.widget != null || drag.active
             menus.dismissAll()
             widgetFrame.close()
             editing = false
@@ -304,11 +306,11 @@ fun HomeScreen(
     // After a committed Back the sheet leaves as the gesture left it (lower, smaller); the gesture's offset resets once it is closed
     LaunchedEffect(Unit) {
         // Not while an app dragged from the sheet is still held: its cell (a search result too) must stay
-        snapshotFlow { drawer.isOpen || drag.drag?.source == DragSource.DRAWER }.collect { open ->
+        snapshotFlow { drawer.isOpen || drag.drag?.let { it.source == DragSource.DRAWER || it.inSheet } == true }.collect { open ->
             if (!open) {
                 backProgress = 0f
                 // A drawer folder's panel goes with the drawer
-                if (openFolder?.drawer != null && drag.drag?.source != DragSource.FOLDER) {
+                if (openFolder?.drawer != null && drag.drag?.source != DragSource.FOLDER && drag.drag?.source != DragSource.MENU) {
                     openFolder = null
                     folderProgress.snapTo(0f)
                 }
@@ -516,6 +518,13 @@ fun HomeScreen(
     )
     // The widget picker (SPEC §11.1), from the empty-space menu and edit mode
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    // From an app's menu: only its widgets (SPEC §10.1)
+    var pickerAppPackage by rememberSaveable { mutableStateOf<String?>(null) }
+    var pickerAppProfile by rememberSaveable { mutableStateOf<Profile?>(null) }
+    fun setPickerApp(value: Pair<String, Profile>?) {
+        pickerAppPackage = value?.first
+        pickerAppProfile = value?.second
+    }
     val widgetNotAdded = stringResource(R.string.msg_widget_not_added)
     LaunchedEffect(Unit) {
         // A refused permission leaves no widget, its cells free again (SPEC §11.3); a cancelled one says nothing
@@ -597,6 +606,14 @@ fun HomeScreen(
             menuShortcuts = { app.apps.menuShortcuts(it) },
             addToHome = { entry -> addedToHomeNow(entry) },
             removeFromHome = { id, label -> removedFromHomeNow(id, label) },
+            hasWidgets = { entry -> withContext(Dispatchers.IO) { app.widgets.hasWidgets(entry.key.packageName, entry.user) } },
+            openWidgets = { entry ->
+                // Over the home screen, where the widget goes
+                drawer.close()
+                closeFolder()
+                setPickerApp(entry.key.packageName to entry.key.profile)
+                pickerOpen = true
+            },
         )
     }
     val pauseProfile: (Profile, Boolean) -> Unit = { profile, pause ->
@@ -617,6 +634,8 @@ fun HomeScreen(
         val dragged = drag.drag ?: return DropTarget.None
         // The drop targets first: they stand over everything, the panel too
         drag.buttons.entries.firstOrNull { it.value.contains(finger) }?.let { return DropTarget.Button(it.key) }
+        // Out of a menu over an open folder: the panel goes (kept for the gesture, unseen), the home screen is the target
+        if (dragged.source == DragSource.MENU && openFolder != null && folderProgress.targetValue > 0f) closeFolder()
         if (dragged.source == DragSource.FOLDER && openFolder != null && folderProgress.targetValue > 0f) {
             // Over the panel: a place in its grid (SPEC §8.3: reorder), counted without the dragged item; out of it,
             // the panel closes and the drag goes on over the home screen
@@ -629,7 +648,7 @@ fun HomeScreen(
             closeFolder()
         }
         // Only with the sheet fully up: while a drag slides it away, the finger is over the home screen already
-        if ((dragged.source == DragSource.DRAWER || dragged.drawerFolder != null) && drawer.isOpen && drawer.progress >= 1f) {
+        if ((dragged.source == DragSource.DRAWER || dragged.source == DragSource.MENU || dragged.drawerFolder != null) && drawer.isOpen && drawer.progress >= 1f) {
             // Past the sheet's top edge the sheet slides away and the drag goes on over the home screen (SPEC §6.6)
             if (finger.y < sheetTopPx && drawer.progress >= 1f) {
                 drawer.close()
@@ -650,10 +669,11 @@ fun HomeScreen(
         val dockItems = layout?.dock.orEmpty()
         // A folder is never put into another (SPEC §8.3); an app or a shortcut may join an icon or a folder
         // (a pinned shortcut neither: a folder's previews are apps)
-        val merges = dragged.homeItem !is FolderItem && dragged.homeItem !is WidgetItem && dragged.homeItem !is ShortcutItem
+        val merges = dragged.homeItem !is FolderItem && dragged.homeItem !is WidgetItem && dragged.homeItem !is ShortcutItem &&
+            dragged.shortcut == null && dragged.newWidget == null
         val mergeRadius = geometry.iconPx * MERGE_RADIUS
         // A widget never goes into the dock
-        if (!editing && dragged.homeItem !is WidgetItem && geometry.dock.inflate(DOCK_SLACK_PX).contains(finger)) {
+        if (!editing && dragged.homeItem !is WidgetItem && dragged.newWidget == null && geometry.dock.inflate(DOCK_SLACK_PX).contains(finger)) {
             val others = dockItems.filter { it.id != dragged.homeItem?.id }
             if (merges && others.isNotEmpty()) {
                 // The middle of a dock icon as the dock draws it now (with the gap, if open): a folder there, also in a
@@ -816,7 +836,7 @@ fun HomeScreen(
             val visible = dragged.origin != null && when (dragged.source) {
                 DragSource.PAGE -> dragged.originPage == pager.currentPage
                 DragSource.DOCK -> !editing
-                DragSource.DRAWER -> false
+                DragSource.DRAWER, DragSource.MENU -> false
                 DragSource.FOLDER -> openFolder != null && folderProgress.targetValue > 0f
             }
             // Hidden by the item's own id: a drawer folder's cell is waited for too
@@ -859,7 +879,20 @@ fun HomeScreen(
             is DropTarget.Cell -> {
                 // Dropped before the rest decided: decided now
                 val landing = target.landing ?: gridFor(target.page)?.let { GridSolver.land(it, target.page, dragged.span.x, dragged.span.y, target.x, target.y, dragged.homeItem?.id) }
-                val result = (landing as? Landing.Place)?.let { app.home.dropOnPage(dragged.homeItem, dragged.entry?.key, target.page, it, dragged.span) }
+                val newWidget = dragged.newWidget
+                val result = (landing as? Landing.Place)?.let { place ->
+                    if (newWidget != null) {
+                        // A widget out of the picker: added here, then the system's permission and its configuration
+                        app.home.addWidgetAt(newWidget, dragged.span, target.page, place)?.let { (itemId, appWidgetId, page) ->
+                            pickerOpen = false
+                            val (cellWidth, cellHeight) = app.home.cells
+                            context.startActivity(WidgetSetupActivity.intent(context, itemId, appWidgetId, newWidget, app.widgets.sizeOptions(dragged.span, cellWidth, cellHeight)))
+                            page to itemId
+                        }
+                    } else {
+                        app.home.dropOnPage(dragged.homeItem, dragged.entry?.key, target.page, place, dragged.span, dragged.shortcut)
+                    }
+                }
                 if (landing is Landing.Place && result != null) {
                     // A drop on the page past the last one makes it real: it stays until the screen shows that layout
                     if (target.page >= (grid?.pages?.size ?: 0)) extraUntil = app.home.layout.value
@@ -873,7 +906,7 @@ fun HomeScreen(
             }
             is DropTarget.Dock -> {
                 val index = target.index
-                val result = index?.let { app.home.dropInDock(dragged.homeItem, dragged.entry?.key, it, pager.currentPage) }
+                val result = index?.let { app.home.dropInDock(dragged.homeItem, dragged.entry?.key, it, pager.currentPage, dragged.shortcut) }
                 if (index != null && result != null) {
                     showPageOnceApplied(result.first)
                     val count = (app.home.layout.value?.dock?.size ?: 1)
@@ -945,6 +978,17 @@ fun HomeScreen(
         if (!drag.active && openFolder != null && folderProgress.targetValue == 0f) openFolder = null
     }
     val dragController = remember { DragController(drag, onMove = { moveNow(it) }, onEnd = { endNow(it) }) }
+    // Home: a drag goes nowhere (out of the picker or a menu too) and the picker closes
+    LaunchedEffect(Unit) {
+        homePresses.collect {
+            if (drag.active) dragController.cancel()
+            pickerOpen = false
+            setPickerApp(null)
+        }
+    }
+    // Drags from other windows (a menu, the widget picker) are placed through the screen
+    val rootView = LocalView.current
+    dragController.windowOrigin = { IntArray(2).also(rootView::getLocationOnScreen).let { Offset(it[0].toFloat(), it[1].toFloat()) } }
     // A drag that ends anywhere leaves no page past the last one behind
     // The page past the last one goes once the drag is over and the layout has what was dropped there (a drop on it
     // made it a real page): never before, or for a frame the pager would have one page less and fall back to page 1
@@ -991,6 +1035,7 @@ fun HomeScreen(
         val labelGap = if (shownLines > 0) 6.dp else 0.dp
         val bottomRow = if (searchFieldOn) iconSize else maxOf(iconSize, EDIT_ROW)
         geometry.iconPx = with(density) { iconSize.toPx() }
+        dragController.iconPx = geometry.iconPx
         geometry.labelPx = with(density) { (labelHeight * shownLines).toPx() }
         geometry.gapPx = with(density) { labelGap.toPx() }
         geometry.linePx = with(density) { labelHeight.toPx() }
@@ -1050,7 +1095,10 @@ fun HomeScreen(
                             apps = { appList.find(it) },
                             onOpen = { entry, bounds -> openApp(entry, bounds, false) },
                             onOpenFolder = { folder, bounds -> openFolderAt(folder, bounds, docked = false) },
-                            onWidgets = { pickerOpen = true },
+                            onWidgets = {
+                                setPickerApp(null)
+                                pickerOpen = true
+                            },
                             onWallpaper = openWallpaper,
                             onEdit = { editing = true },
                             onSettings = onOpenSettings,
@@ -1082,7 +1130,10 @@ fun HomeScreen(
                     Spacer(Modifier.height(24.dp))
                     if (editing) {
                         // Edit mode's row (SPEC §7.1); Widgets joins it with stage 3
-                        EditButtons(onWidgets = { pickerOpen = true }, onWallpaper = openWallpaper, onSettings = onOpenSettings, height = bottomRow + if (searchFieldOn) 24.dp + 56.dp else 0.dp)
+                        EditButtons(onWidgets = {
+                            setPickerApp(null)
+                            pickerOpen = true
+                        }, onWallpaper = openWallpaper, onSettings = onOpenSettings, height = bottomRow + if (searchFieldOn) 24.dp + 56.dp else 0.dp)
                     } else {
                         Box(Modifier.height(bottomRow), contentAlignment = Alignment.Center) {
                             Dock(
@@ -1105,7 +1156,7 @@ fun HomeScreen(
         }
 
         // The sheet stays while an app dragged from it is still held: the gesture lives in its cell
-        if (drawer.isOpen || drag.drag?.source == DragSource.DRAWER) {
+        if (drawer.isOpen || drag.drag?.let { it.source == DragSource.DRAWER || it.inSheet } == true) {
             val recent = remember(recentKeys, appList, recentEnabled) {
                 if (recentEnabled) recentKeys.mapNotNull { appList.find(it) }.filter { it.key.profile != Profile.PRIVATE } else emptyList()
             }
@@ -1163,7 +1214,7 @@ fun HomeScreen(
         openFolder?.let { open ->
             val folder = layout?.let { current -> open.drawer?.let { LayoutOps.drawerFolder(current, it, open.id) } ?: LayoutOps.folder(current, open.id) }
             if (folder == null) {
-                if (drag.drag?.source != DragSource.FOLDER) {
+                if (drag.drag?.source != DragSource.FOLDER && drag.drag?.source != DragSource.MENU) {
                     // Dissolved under the open panel (its second-to-last app removed): the blur goes with it
                     LaunchedEffect(open) {
                         folderProgress.snapTo(0f)
@@ -1198,14 +1249,17 @@ fun HomeScreen(
         DraggedIcon(drag, iconSize)
 
         if (pickerOpen && grid != null) {
-            // The cells at full size, in dp: the widgets' sizes in cells and what the providers are told
-            val cellWidth = (geometry.page.width / density.density - 24f) / grid.columns
-            val cellHeight = geometry.page.height / density.density / grid.rows
+            // The cells at full size, in dp: the widgets' sizes in cells and what the providers are told (as the pages
+            // last measured them: on a first frame after a recreation the page has no size yet)
+            val (cellWidth, cellHeight) = app.home.cells
+          // Its previews drag onto the home screen
+          CompositionLocalProvider(LocalDragController provides dragController) {
             WidgetPicker(
                 cellWidth = cellWidth,
                 cellHeight = cellHeight,
                 columns = grid.columns,
                 rows = grid.rows,
+                only = pickerAppPackage?.let { name -> pickerAppProfile?.let { name to it } },
                 onAdd = { provider, span ->
                     pickerOpen = false
                     app.home.addWidget(provider, span)?.let { (itemId, appWidgetId, page) ->
@@ -1214,8 +1268,12 @@ fun HomeScreen(
                         context.startActivity(WidgetSetupActivity.intent(context, itemId, appWidgetId, provider, options))
                     }
                 },
-                onDismiss = { pickerOpen = false },
+                onDismiss = {
+                    pickerOpen = false
+                    setPickerApp(null)
+                },
             )
+          }
         }
 
         // Measured, so the drawer's main action (Pause, Resume) rises above a showing snackbar (as the family's)

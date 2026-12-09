@@ -3,6 +3,12 @@ package sh.hnet.launcher.ui.home
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetProviderInfo
 import android.widget.RemoteViews
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +44,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -61,6 +68,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.Color
+import android.view.View
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
@@ -94,7 +108,7 @@ private class PickerApp(val key: String, val label: String, val entry: AppEntry?
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun WidgetPicker(cellWidth: Float, cellHeight: Float, columns: Int, rows: Int, onAdd: (WidgetProvider, Span) -> Unit, onDismiss: () -> Unit) {
+fun WidgetPicker(cellWidth: Float, cellHeight: Float, columns: Int, rows: Int, onAdd: (WidgetProvider, Span) -> Unit, onDismiss: () -> Unit, only: Pair<String, Profile>? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as LauncherApplication
     val locale = LocalConfiguration.current.locales[0]
@@ -114,7 +128,8 @@ fun WidgetPicker(cellWidth: Float, cellHeight: Float, columns: Int, rows: Int, o
                 )
             }
             val order = DrawerOrder(locale)
-            val grouped = widgets.groupBy { it.provider.packageName to it.provider.profile }.map { (key, group) ->
+            // From an app's menu only that app's
+            val grouped = widgets.filter { only == null || (it.provider.packageName to it.provider.profile) == only }.groupBy { it.provider.packageName to it.provider.profile }.map { (key, group) ->
                 val entry = list.of(key.second).firstOrNull { it.key.packageName == key.first }
                 val label = entry?.label ?: group.first().provider.info.activityInfo.applicationInfo.loadLabel(pm).toString()
                 PickerApp(key.first + ":" + key.second, label, entry, order.sorted(group, label = { it.label }, tieBreak = { it.provider.component.className }))
@@ -136,12 +151,26 @@ fun WidgetPicker(cellWidth: Float, cellHeight: Float, columns: Int, rows: Int, o
             }
         }
     }
-    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    var expanded by rememberSaveable { mutableStateOf(only?.let { it.first + ":" + it.second }) }
     // Only hidden or expanded (SPEC §11.1: skipPartiallyExpanded), as Calendar's color sheet
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scope = rememberCoroutineScope()
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    // A preview held: the sheet hides (it stays for the gesture, which lives in its window) and the widget is dragged
+    // onto the home screen (SPEC §11.1)
+    var lifted by remember { mutableStateOf(false) }
+    // Fading out under the lifted widget, not vanishing
+    val presence by animateFloatAsState(if (lifted) 0f else 1f, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "picker")
+    val scrim = BottomSheetDefaults.ScrimColor
+    val container = BottomSheetDefaults.ContainerColor
+    ModalBottomSheet(
+        onDismissRequest = { if (!lifted) onDismiss() },
+        sheetState = sheetState,
+        scrimColor = scrim.copy(alpha = scrim.alpha * presence),
+        containerColor = container.copy(alpha = container.alpha * presence),
+        // The handle stays (unseen): removing it would move the list under the still finger
+        dragHandle = { Box(Modifier.graphicsLayer { alpha = presence }) { BottomSheetDefaults.DragHandle() } },
+    ) {
+        LazyColumn(Modifier.fillMaxWidth().graphicsLayer { alpha = presence }, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             item(key = "title") {
                 Text(
                     stringResource(R.string.title_widgets),
@@ -172,30 +201,48 @@ fun WidgetPicker(cellWidth: Float, cellHeight: Float, columns: Int, rows: Int, o
                 // Searching unfolds every app found
                 val open = text.isNotEmpty() || expanded == group.key
                 item(key = group.key) {
-                    SegmentedListItem(
-                        onClick = { expanded = if (expanded == group.key) null else group.key },
-                        shapes = groupShapes(index, shown.size),
-                        colors = settingsRowColors(),
-                        leadingContent = {
-                            if (group.entry != null) AppIcon(group.entry, 40.dp) else Spacer(Modifier.size(40.dp))
-                        },
-                        trailingContent = {
-                            Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null, modifier = Modifier.rotate(if (open) 180f else 0f))
-                        },
-                        supportingContent = { Text(pluralStringResource(R.plurals.plural_widgets, group.widgets.size, group.widgets.size)) },
-                    ) {
-                        Text(group.label)
-                    }
-                }
-                // Unfolded, its widgets one under another (the owner, 9 Dec 2026: a row scrolled sideways made the
-                // sheet jump when switching apps)
-                if (open) {
-                    items(group.widgets, key = { group.key + "/" + it.provider.component.className }) { widget ->
-                        PreviewCard(widget, group.entry, cellWidth, cellHeight) {
-                            scope.launch {
-                                sheetState.hide()
-                                onAdd(widget.provider, widget.span)
-                            }
+                    // One segment of the list holds the app's row and, unfolded, its widgets (as the system's launcher)
+                    val shapes = groupShapes(index, shown.size)
+                    Column(Modifier.fillMaxWidth().clip(shapes.shape).background(MaterialTheme.colorScheme.surfaceContainer)) {
+                        SegmentedListItem(
+                            onClick = { expanded = if (expanded == group.key) null else group.key },
+                            shapes = shapes,
+                            colors = ListItemDefaults.segmentedColors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                if (group.entry != null) AppIcon(group.entry, 40.dp) else Spacer(Modifier.size(40.dp))
+                            },
+                            trailingContent = {
+                                val turn by animateFloatAsState(if (open) 180f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "chevron")
+                                Icon(painterResource(R.drawable.ic_expand_more), contentDescription = null, modifier = Modifier.rotate(turn))
+                            },
+                            supportingContent = { Text(pluralStringResource(R.plurals.plural_widgets, group.widgets.size, group.widgets.size)) },
+                        ) {
+                            Text(group.label)
+                        }
+                        AnimatedVisibility(
+                            visible = open,
+                            enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
+                            exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+                        ) {
+                            WidgetRows(
+                                group.widgets,
+                                group.entry,
+                                cellWidth,
+                                cellHeight,
+                                onAdd = { widget ->
+                                    scope.launch {
+                                        sheetState.hide()
+                                        onAdd(widget.provider, widget.span)
+                                    }
+                                },
+                                onLift = { lifted = true },
+                                onEnd = {
+                                    if (lifted) {
+                                        lifted = false
+                                        onDismiss()
+                                    }
+                                },
+                            )
                         }
                     }
                 }
@@ -205,34 +252,117 @@ fun WidgetPicker(cellWidth: Float, cellHeight: Float, columns: Int, rows: Int, o
     }
 }
 
-/** The tallest a preview stands in the picker; a bigger widget is drawn smaller (and never wider than the sheet). */
-private val PREVIEW_MAX_HEIGHT = 200.dp
+/** The previews' row stands for this many cells: the home screen's width (the owner, 9 Dec 2026, as the system's launcher). */
+private const val ROW_CELLS = 4
 
-/** One widget (SPEC §11.1): its preview on `surfaceContainerHighest`, its name, size in cells and description. */
+/**
+ * An app's widgets unfolded (SPEC §11.1): their previews without a background, scaled so the sheet's width stands for
+ * a row of [ROW_CELLS] cells, side by side while their widths fit it; under each its name, size and description. A
+ * tap adds it ([onAdd]); a hold and a move drags it onto the home screen ([onLift] when held, [onEnd] after).
+ */
 @Composable
-private fun PreviewCard(widget: PickerWidget, entry: AppEntry?, cellWidth: Float, cellHeight: Float, onClick: () -> Unit) {
+private fun WidgetRows(widgets: List<PickerWidget>, entry: AppEntry?, cellWidth: Float, cellHeight: Float, onAdd: (PickerWidget) -> Unit, onLift: () -> Unit, onEnd: () -> Unit) {
+    // Rows of widgets whose widths together fit [ROW_CELLS]
+    val rows = remember(widgets) {
+        val out = mutableListOf<MutableList<PickerWidget>>()
+        for (widget in widgets) {
+            val last = out.lastOrNull()
+            val width = widget.span.x.coerceAtMost(ROW_CELLS)
+            if (last != null && last.sumOf { it.span.x.coerceAtMost(ROW_CELLS) } + width <= ROW_CELLS) last += widget else out += mutableListOf(widget)
+        }
+        out
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 16.dp)) {
+        // One cell of the home screen in the sheet
+        val cell = maxWidth / ROW_CELLS
+        val scale = cell.value / cellWidth
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            for (row in rows) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    for (widget in row) {
+                        // Keyed: a card (and its preview's view) never shows another widget when the rows pack anew
+                        key(widget.provider.component, widget.provider.profile) {
+                            PreviewCard(widget, entry, cellWidth, cellHeight, scale, cell * widget.span.x.coerceAtMost(ROW_CELLS), onAdd, onLift, onEnd)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One widget: its preview at [scale], its name, size in cells and description, all [width] wide and centered. */
+@Composable
+private fun PreviewCard(
+    widget: PickerWidget,
+    entry: AppEntry?,
+    cellWidth: Float,
+    cellHeight: Float,
+    scale: Float,
+    width: Dp,
+    onAdd: (PickerWidget) -> Unit,
+    onLift: () -> Unit,
+    onEnd: () -> Unit,
+) {
+    val density = LocalDensity.current
     val size = Widgets.sizeOf(widget.span, cellWidth, cellHeight)
     val natural = size.width.dp to size.height.dp
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 12.dp)) {
-      val fit = minOf(1f, maxWidth / natural.first, PREVIEW_MAX_HEIGHT / natural.second)
-      Column(Modifier.fillMaxWidth()) {
-        Box(
-            Modifier
-                .size(natural.first * fit, natural.second * fit)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
-        ) {
-            WidgetPreviewContent(widget.provider, entry, natural.first, natural.second, fit)
+    val fit = minOf(scale, width / natural.first)
+    val previewView = remember { arrayOfNulls<View>(1) }
+    val plate = MaterialTheme.colorScheme.surfaceContainerHighest
+    Column(
+        Modifier
+            .width(width)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable { onAdd(widget) }
+            .holdToDrag(
+                key = widget.provider.component,
+                onLift = onLift,
+                onStart = { press, _, bounds ->
+                    val widthPx = with(density) { natural.first.roundToPx() }
+                    val heightPx = with(density) { natural.second.roundToPx() }
+                    // The preview at the widget's own size (a plate when it has no view to draw)
+                    val picture = previewView[0]?.takeIf { it.width > 0 && it.height > 0 }?.let(::snapshotOf) ?: platePicture(widthPx, heightPx, plate.toArgb())
+                    // Held where the finger holds the preview, so it lifts from its own place (the card: the preview
+                    // centered at its top, under its padding)
+                    val shownWidth = with(density) { natural.first.toPx() } * fit
+                    val previewTopLeft = bounds.topLeft + Offset((bounds.width - shownWidth) / 2f, with(density) { 8.dp.toPx() })
+                    val grab = ((press - previewTopLeft) / fit).let { Offset(it.x.coerceIn(0f, picture.width.toFloat()), it.y.coerceIn(0f, picture.height.toFloat())) }
+                    Drag(
+                        item = null,
+                        entry = entry,
+                        source = DragSource.MENU,
+                        grab = grab,
+                        startScale = fit,
+                        snapshot = picture,
+                        span = widget.span,
+                        label = widget.label,
+                        newWidget = widget.provider,
+                    )
+                },
+                onEnd = onEnd,
+            )
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.size(natural.first * fit, natural.second * fit), contentAlignment = Alignment.Center) {
+            WidgetPreviewContent(widget.provider, entry, natural.first, natural.second, fit, onView = { previewView[0] = it })
         }
         Spacer(Modifier.height(8.dp))
-        Text(widget.label, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(widget.label, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         Text(stringResource(R.string.label_widget_size, widget.span.x, widget.span.y), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         widget.description?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
         }
-      }
     }
+}
+
+/** A plain rounded plate of a widget's size, the drag's picture when its preview has no view to draw. */
+private fun platePicture(width: Int, height: Int, color: Int): androidx.compose.ui.graphics.ImageBitmap {
+    val bitmap = androidx.core.graphics.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1))
+    val radius = minOf(width, height) * 0.12f
+    android.graphics.Canvas(bitmap).drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+    return bitmap.asImageBitmap()
 }
 
 /** What a preview shows (LOGIKA §16): Android's generated preview, the provider's preview layout, its image, its app's icon. */
@@ -248,7 +378,7 @@ private sealed interface PreviewSource {
  * remote views when the app sent its own, else as LOGIKA §16 lists.
  */
 @Composable
-internal fun WidgetPreviewContent(provider: WidgetProvider, entry: AppEntry?, width: Dp, height: Dp, fit: Float, given: RemoteViews? = null) {
+internal fun WidgetPreviewContent(provider: WidgetProvider, entry: AppEntry?, width: Dp, height: Dp, fit: Float, given: RemoteViews? = null, onView: (View) -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext as LauncherApplication
     val density = LocalDensity.current.density
@@ -274,16 +404,18 @@ internal fun WidgetPreviewContent(provider: WidgetProvider, entry: AppEntry?, wi
     }
     when (val shown = source) {
         is PreviewSource.Views -> Box(Modifier.requiredSize(width, height).graphicsLayer { scaleX = fit; scaleY = fit }) {
+          key(shown) {
             AndroidView(
                 factory = { viewContext ->
                     // A host view without an id draws the provider's layout as its widget would (as Launcher3's previews)
                     PreviewView(viewContext).apply {
                         setAppWidget(-1, shown.info)
                         updateAppWidget(shown.views)
-                    }
+                    }.also(onView)
                 },
                 modifier = Modifier.fillMaxSize(),
             )
+          }
         }
         is PreviewSource.Picture -> Image(shown.image, contentDescription = null, modifier = Modifier.padding(8.dp).fillMaxSize())
         PreviewSource.Icon -> entry?.let { AppIcon(it, 48.dp) }

@@ -116,6 +116,12 @@ val LocalWallpaperText = staticCompositionLocalOf { WallpaperText(dark = false) 
  */
 @Stable
 class DragController(val state: DragState, private val onMove: (Offset) -> Unit, private val onEnd: (dropped: Boolean) -> Settle?) {
+    /** The home screen's window on the screen: a drag from another window (a menu, a sheet) is placed by it. */
+    var windowOrigin: () -> Offset = { Offset.Zero }
+
+    /** The icons' size on the home screen in px, for things that start a drag elsewhere. */
+    var iconPx = 0f
+
     fun start(drag: Drag, finger: Offset) {
         // The bar is laid out anew for this drag (its buttons depend on what is dragged)
         state.buttons.clear()

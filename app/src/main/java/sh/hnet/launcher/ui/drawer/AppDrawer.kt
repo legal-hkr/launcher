@@ -626,7 +626,7 @@ internal fun AppCell(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
         )
-        AppMenu(expanded = menu, entry = entry, shortcuts = shortcuts, bounds = iconBounds, onDismiss = { menu = false })
+        AppMenu(expanded = menu, entry = entry, shortcuts = shortcuts, bounds = iconBounds, onDismiss = { menu = false }, inSheet = true)
     }
 }
 

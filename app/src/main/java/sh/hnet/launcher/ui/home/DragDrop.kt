@@ -67,8 +67,10 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import sh.hnet.launcher.ui.components.iconShapePolygon
 import sh.hnet.launcher.apps.Profile
 import sh.hnet.launcher.widgets.Span
+import sh.hnet.launcher.widgets.WidgetProvider
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.foundation.Image
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.runtime.staticCompositionLocalOf
 import sh.hnet.launcher.layout.Item
 import sh.hnet.launcher.layout.Landing
@@ -76,7 +78,15 @@ import sh.hnet.launcher.ui.components.AppIcon
 import sh.hnet.launcher.ui.components.FolderIcon
 
 /** Where a drag began (LOGIKA §11): the source decides the drop targets (no Remove from the drawer). */
-enum class DragSource { PAGE, DOCK, DRAWER, FOLDER }
+enum class DragSource {
+    PAGE,
+    DOCK,
+    DRAWER,
+    FOLDER,
+
+    /** Something new taken out of a window over the screen (a menu's shortcut, the widget picker's preview). */
+    MENU,
+}
 
 /**
  * What is being dragged: [item] (null for an app from the drawer, which gets a new item when it lands), its app, its
@@ -104,6 +114,10 @@ class Drag(
     val label: String? = null,
     /** A pinned shortcut: drawn as its own icon with its app's badge. */
     val shortcut: ShortcutEntry? = null,
+    /** A widget not on the home screen yet (from the picker): its provider, added where it is dropped. */
+    val newWidget: WidgetProvider? = null,
+    /** Taken out of a window inside the drawer's sheet (a menu there): the sheet stays composed for the gesture. */
+    val inSheet: Boolean = false,
 ) {
     /** The item as the home screen knows it: none for an app from a drawer folder (dropped there, it is a new item). */
     val homeItem: Item? get() = item.takeIf { drawerFolder == null }
@@ -269,6 +283,8 @@ fun Modifier.iconGestures(
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == held.id } ?: break
+                        // The system took the touch (screen off, a system gesture): its up comes consumed – a cancel, not a drop
+                        if (!change.pressed && change.isConsumed) break
                         if (change.changedToUpIgnoreConsumed()) {
                             change.consume()
                             finished = true
@@ -304,7 +320,7 @@ fun DropTargetBar(state: DragState, modifier: Modifier = Modifier) {
     val entry = drag.entry
     val buttons = buildList {
         // Remove takes things off the home screen: nothing from the drawer, its folders included
-        if (drag.source != DragSource.DRAWER && drag.drawerFolder == null) add(TargetButton.REMOVE)
+        if (drag.source != DragSource.DRAWER && drag.source != DragSource.MENU && drag.drawerFolder == null) add(TargetButton.REMOVE)
         if (entry != null) add(TargetButton.INFO)
         // Not for a pinned shortcut: it would take its whole app
         if (entry?.canUninstall == true && drag.shortcut == null) add(TargetButton.UNINSTALL)
@@ -493,3 +509,74 @@ fun rememberPressScale(): PressScale {
 
 /** A window position as an offset for `Modifier.offset { }`. */
 fun Offset.round() = IntOffset(x.roundToInt(), y.roundToInt())
+
+/**
+ * A touch in a window over the home screen (a menu, a sheet) that becomes a drag on the home screen (SPEC §10.1,
+ * §11.1): held for the long-press time without moving, it is the launcher's ([onLift]: the window hides, it stays for
+ * the gesture's sake); a move past the touch slop starts the drag [onStart] gives, with where the finger went down and
+ * where it is in the home screen's window, and the node's bounds there. The touch reaches the window's own items
+ * until then (a tap still taps).
+ */
+@Composable
+fun Modifier.holdToDrag(key: Any, onLift: () -> Unit, onStart: (press: Offset, finger: Offset, bounds: Rect) -> Drag?, onEnd: () -> Unit): Modifier {
+    val view = LocalView.current
+    val dragging = LocalDragController.current
+    val lift by rememberUpdatedState(onLift)
+    val start by rememberUpdatedState(onStart)
+    val end by rememberUpdatedState(onEnd)
+    val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // Through the screen: this window and the home screen's needn't share an origin
+    fun home(local: Offset): Offset = (coordinates[0]?.takeIf { it.isAttached }?.localToScreen(local) ?: local) - dragging.windowOrigin()
+    return this
+        .onGloballyPositioned { coordinates[0] = it }
+        .pointerInput(key) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val released = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    var gone = false
+                    while (!gone) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                        gone = change == null || !change.pressed || change.isConsumed ||
+                            (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                    }
+                    true
+                }
+                if (released != null) return@awaitEachGesture
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                // Lifted at once, from where it is (owner, 9 Dec 2026: nothing may vanish before the finger moves): the
+                // drag starts at the press while the window fades out
+                val pressed = home(down.position)
+                val node = coordinates[0]?.takeIf { it.isAttached }
+                val drag = node?.let { start(pressed, pressed, Rect(home(Offset.Zero), androidx.compose.ui.geometry.Size(it.size.width.toFloat(), it.size.height.toFloat()))) }
+                if (drag == null) {
+                    end()
+                    return@awaitEachGesture
+                }
+                lift()
+                dragging.start(drag, pressed)
+                var moved = false
+                var finished = false
+                try {
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                        // The system took the touch (screen off, a system gesture): its up comes consumed – a cancel, not a drop
+                        if (!change.pressed && change.isConsumed) break
+                        // The window's items get nothing more: no tap after the hold
+                        change.consume()
+                        if (change.changedToUpIgnoreConsumed()) {
+                            // Let go without moving: nothing is placed (it goes back)
+                            finished = moved
+                            if (moved) dragging.drop()
+                            break
+                        }
+                        // Measured on the screen: the window's content may move under a still finger
+                        if (!moved && (home(change.position) - pressed).getDistance() > viewConfiguration.touchSlop) moved = true
+                        dragging.move(home(change.position))
+                    }
+                } finally {
+                    if (!finished) dragging.cancel()
+                    end()
+                }
+            }
+        }
+}

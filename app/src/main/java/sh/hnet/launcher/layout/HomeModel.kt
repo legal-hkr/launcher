@@ -85,7 +85,9 @@ class HomeModel(
             scope.launch(Dispatchers.Main) {
                 // One at a time, in order: an older unpin arriving after a newer pin would lose a shortcut for good
                 for ((key, ids) in pinRequests) {
-                    if (!apps.pinShortcuts(key.first, key.second, ids.toList())) {
+                    if (apps.pinShortcuts(key.first, key.second, ids.toList())) {
+                        requested.removeAll { it.packageName == key.first && it.profile == key.second && it.id in ids }
+                    } else {
                         // Not told (no home role, a locked profile): told again at the next change
                         told = told?.minus(key)
                     }
@@ -150,28 +152,51 @@ class HomeModel(
      * A dragged [item] (null: [app] from the drawer, a new item) dropped on [page] at [landing] (SPEC §7.2); the
      * index of that page afterwards (empty pages before it may have gone).
      */
-    fun dropOnPage(item: Item?, app: AppKey?, page: Int, landing: Landing.Place, span: Span = Span(1, 1)): Pair<Int, Long>? {
+    fun dropOnPage(item: Item?, app: AppKey?, page: Int, landing: Landing.Place, span: Span = Span(1, 1), shortcut: ShortcutEntry? = null): Pair<Int, Long>? {
         val current = _layout.value?.takeIf { it.grids[Layout.COMPACT] != null } ?: return null
-        val (layout, dropped) = itemFor(current, item, app) ?: return null
+        val (layout, dropped) = itemFor(current, item, app, shortcut) ?: return null
         val result = LayoutOps.dropOnPage(layout, dropped, item?.id, page, landing, span.x, span.y)
         set(result.layout)
         return result.pageAfter(page) to dropped.id
     }
 
     /** A dragged [item] (null: [app] from the drawer) put in the dock before [index] (SPEC §5.2); where [shownPage] is afterwards, and the item's id. */
-    fun dropInDock(item: Item?, app: AppKey?, index: Int, shownPage: Int): Pair<Int, Long>? {
+    fun dropInDock(item: Item?, app: AppKey?, index: Int, shownPage: Int, shortcut: ShortcutEntry? = null): Pair<Int, Long>? {
         val current = _layout.value ?: return null
-        val (layout, dropped) = itemFor(current, item, app) ?: return null
+        val (layout, dropped) = itemFor(current, item, app, shortcut) ?: return null
         val result = LayoutOps.dropInDock(layout, dropped, item?.id, index)
         set(result.layout)
         return result.pageAfter(shownPage) to dropped.id
     }
 
-    /** The dragged item, or a new item for [app] from the drawer (the layout counting its id). */
-    private fun itemFor(layout: Layout, item: Item?, app: AppKey?): Pair<Layout, Item>? = when {
+    /**
+     * The dragged item, or a new one (the layout counting its id): a pinned shortcut for [shortcut] taken out of an
+     * app's menu (SPEC §10.1; it is pinned once the layout holds it), else an app icon for [app] from the drawer.
+     */
+    private fun itemFor(layout: Layout, item: Item?, app: AppKey?, shortcut: ShortcutEntry? = null): Pair<Layout, Item>? = when {
         item != null -> layout to item
+        shortcut != null -> LayoutOps.newId(layout).let { (counted, id) ->
+            shortcutAdditions++
+            requested += shortcut.key
+            _pinned.value += shortcut.key to shortcut
+            counted to ShortcutItem(id, shortcut.key, shortcut.shortLabel.ifEmpty { shortcut.longLabel })
+        }
         app != null -> LayoutOps.newId(layout).let { (counted, id) -> counted to AppItem(id, app) }
         else -> null
+    }
+
+    /**
+     * A widget dragged out of the picker dropped on [page] at [landing] (SPEC §11.1): not ready until its adding ends,
+     * as [addWidget]. Its item id, its widget id and where the page is afterwards.
+     */
+    fun addWidgetAt(provider: WidgetProvider, span: Span, page: Int, landing: Landing.Place): Triple<Long, Int, Int>? {
+        val current = _layout.value?.takeIf { it.grids[Layout.COMPACT] != null } ?: return null
+        val (counted, id) = LayoutOps.newId(current)
+        val appWidgetId = widgets.allocate()
+        val item = WidgetItem(id, appWidgetId, provider.component.flattenToString(), provider.profile, ready = false)
+        val result = LayoutOps.dropOnPage(counted, item, null, page, landing, span.x, span.y)
+        set(result.layout)
+        return Triple(id, appWidgetId, result.pageAfter(page))
     }
 
     /**
@@ -391,6 +416,12 @@ class HomeModel(
     /** Counts the home screen's own additions of shortcuts: a refresh asked before one mustn't take it away. */
     private var shortcutAdditions = 0
 
+    /**
+     * Shortcuts put on the home screen from an app's menu whose pinning the system hasn't confirmed yet: a refresh
+     * before that (or after a failed try) mustn't conclude they are gone.
+     */
+    private val requested = mutableSetOf<ShortcutKey>()
+
     private fun hold(key: ShortcutKey) {
         held[key] = (held[key] ?: 0) + 1
     }
@@ -447,7 +478,7 @@ class HomeModel(
             _layout.value?.let(::syncPins)
         }
         val current = _layout.value ?: return
-        val gone = LayoutOps.removeWhere(current) { it is ShortcutItem && it.shortcut.profile in pins.answered && it.shortcut !in found && it.shortcut !in held }
+        val gone = LayoutOps.removeWhere(current) { it is ShortcutItem && it.shortcut.profile in pins.answered && it.shortcut !in found && it.shortcut !in held && it.shortcut !in requested }
         if (gone != current) set(gone)
     }
 

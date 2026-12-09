@@ -174,4 +174,5 @@
     <string name="label_pin_widget">%1$s, widżet %2$d × %3$d</string>
     <string name="label_pin_shortcut">%1$s, skrót</string>
     <string name="button_add">Dodaj</string>
+    <string name="menu_widgets_app">Widżety</string>
 </resources>

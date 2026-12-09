@@ -59,6 +59,13 @@ class Widgets(private val context: Context) {
         host.appWidgetIds.filter { it !in kept }.forEach(host::deleteAppWidgetId)
     }
 
+    /** Whether [packageName] in [user] has widgets for the home screen (its menu's Widgets, SPEC §10.1). */
+    fun hasWidgets(packageName: String, user: UserHandle): Boolean = try {
+        manager.getInstalledProvidersForProfile(user).any { it.provider.packageName == packageName && it.widgetCategory and AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN != 0 }
+    } catch (_: SecurityException) {
+        false
+    }
+
     /** A bound widget's provider, or null (unbound, or its provider gone while the package stays). */
     fun info(appWidgetId: Int): AppWidgetProviderInfo? = manager.getAppWidgetInfo(appWidgetId)
 

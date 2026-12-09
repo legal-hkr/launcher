@@ -238,6 +238,8 @@ private fun Modifier.widgetGestures(
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        // The system took the touch (screen off, a system gesture): its up comes consumed – a cancel, not a drop
+                        if (!change.pressed && change.isConsumed) break
                         // From here the touch is the launcher's: the widget's view gets a cancel
                         change.consume()
                         if (change.changedToUpIgnoreConsumed()) {
@@ -264,7 +266,7 @@ private fun Modifier.widgetGestures(
  * The widget's picture for the drag: recorded into a `Picture`, which takes hardware bitmaps a software canvas would
  * refuse; null when even that fails (the drag then shows the app's icon).
  */
-private fun snapshotOf(view: android.view.View): ImageBitmap? = try {
+internal fun snapshotOf(view: android.view.View): ImageBitmap? = try {
     val picture = Picture()
     val canvas = picture.beginRecording(view.width, view.height)
     view.draw(canvas)
