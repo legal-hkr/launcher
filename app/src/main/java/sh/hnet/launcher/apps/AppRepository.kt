@@ -81,6 +81,9 @@ data class DefaultApps(val phone: String?, val sms: String?, val browser: String
 /** The default browser (SPEC §9.6): its [label] from the system, and whether it takes searches (`ACTION_WEB_SEARCH`). */
 data class Browser(val packageName: String, val label: String, val searches: Boolean)
 
+/** The launcher's pinned shortcuts by key, and the profiles whose answer they are. */
+class PinnedShortcuts(val found: Map<ShortcutKey, ShortcutEntry>, val answered: Set<Profile>)
+
 /** Every profile's apps; [loaded] is false until the first load is done (the drawer shows nothing rather than an empty list). */
 data class AppList(
     val loaded: Boolean = false,
@@ -120,6 +123,9 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
 
     /** The shortcuts of every app, loaded on the first search and kept until an app's shortcuts change (worker only). */
     private var shortcutCache: List<ShortcutEntry>? = null
+    /** Whether the home role was there at the last resume (shortcuts need it). */
+    private var hostSeen = false
+
     private val _shortcutsChanged = MutableStateFlow(0)
     /** Grows when any app's shortcuts change: an open search asks again. */
     val shortcutsChanged: StateFlow<Int> = _shortcutsChanged.asStateFlow()
@@ -165,6 +171,14 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
     fun onHomeResumed() = scope.launch(worker) {
         if (!started) return@launch
         if (profiles() != _apps.value.users) reloadAll()
+        // The home role came meanwhile: the pinned shortcuts can be asked now
+        val host = try {
+            launcherApps.hasShortcutHostPermission()
+        } catch (_: IllegalStateException) {
+            false
+        }
+        if (host && !hostSeen) _shortcutsChanged.value++
+        hostSeen = host
         _browser.value = resolveBrowser()
         // The home role may have come or gone meanwhile (shortcuts need it), and nothing announces that
         shortcutCache = null
@@ -251,6 +265,66 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         all.filter { it.key.profile in profiles }
     }
 
+    /**
+     * The shortcuts pinned by this launcher (on its home screen) as the system has them now, and the profiles that
+     * answered (a locked or paused one doesn't: nothing may be concluded about its shortcuts); null without the home
+     * role.
+     */
+    suspend fun pinnedShortcuts(): PinnedShortcuts? = withContext(worker) {
+        val hostAllowed = try {
+            launcherApps.hasShortcutHostPermission()
+        } catch (_: IllegalStateException) {
+            false
+        }
+        if (!hostAllowed) return@withContext null
+        val query = LauncherApps.ShortcutQuery().setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+        val list = _apps.value
+        val answered = mutableSetOf<Profile>()
+        val found = list.users.filterKeys { it != Profile.PRIVATE && it !in list.paused }.flatMap { (profile, user) ->
+            try {
+                launcherApps.getShortcuts(query, user).orEmpty().also { answered += profile }.map { info -> entryOf(info, profile, list) }
+            } catch (_: IllegalStateException) {
+                // Locked: no answer, not an empty one
+                emptyList()
+            } catch (_: SecurityException) {
+                emptyList()
+            }
+        }
+        PinnedShortcuts(found.associateBy { it.key }, answered)
+    }
+
+    /** [info] as an entry of [profile]: its app is its activity when listed, else its package's first launcher activity. */
+    fun entryOf(info: ShortcutInfo, profile: Profile, list: AppList = _apps.value): ShortcutEntry {
+        val activities = list.of(profile)
+        val app = info.activity?.let { AppKey(it.flattenToString(), profile) }?.takeIf { key -> activities.any { it.key == key } }
+            ?: activities.firstOrNull { it.key.packageName == info.`package` }?.key
+        return ShortcutEntry(
+            key = ShortcutKey(info.`package`, info.id, profile),
+            shortLabel = info.shortLabel?.toString().orEmpty().trim(),
+            longLabel = info.longLabel?.toString().orEmpty().trim(),
+            app = app,
+            info = info,
+        )
+    }
+
+    /**
+     * Tells the system which of [packageName]'s shortcuts in [profile] the home screen holds ([ids]; empty unpins
+     * them all), so it keeps those and may drop the others (LOGIKA §16). Nothing without the home role.
+     */
+    suspend fun pinShortcuts(packageName: String, profile: Profile, ids: List<String>): Boolean = withContext(worker) {
+        val user = _apps.value.users[profile] ?: return@withContext false
+        try {
+            if (!launcherApps.hasShortcutHostPermission()) return@withContext false
+            launcherApps.pinShortcuts(packageName, ids, user)
+            true
+        } catch (_: IllegalStateException) {
+            // The profile is locked: the caller tells it again later
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     /** Opens [entry] from its row at [bounds]; throws what the system throws (the app is gone, the shortcut disabled, the profile locked). */
     fun launch(entry: ShortcutEntry, view: View, bounds: Rect?) {
         launcherApps.startShortcut(entry.info, bounds, scaleUp(view, bounds))
@@ -275,19 +349,8 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
             } catch (_: SecurityException) {
                 emptyList()
             }
-            found.filter { it.isEnabled }.map { info ->
-                // A shortcut belongs to its activity when that is in the list, otherwise to its app's first launcher activity
-                val activities = list.of(profile)
-                val app = info.activity?.let { AppKey(it.flattenToString(), profile) }?.takeIf { key -> activities.any { it.key == key } }
-                    ?: activities.firstOrNull { it.key.packageName == info.`package` }?.key
-                ShortcutEntry(
-                    key = ShortcutKey(info.`package`, info.id, profile),
-                    shortLabel = info.shortLabel?.toString().orEmpty().trim(),
-                    longLabel = info.longLabel?.toString().orEmpty().trim(),
-                    app = app,
-                    info = info,
-                )
-            }
+            // A shortcut belongs to its activity when that is in the list, otherwise to its app's first launcher activity
+            found.filter { it.isEnabled }.map { info -> entryOf(info, profile, list) }
         }
     }
 

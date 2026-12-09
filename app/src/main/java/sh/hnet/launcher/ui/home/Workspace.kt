@@ -74,6 +74,11 @@ import sh.hnet.launcher.apps.AppKey
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.layout.AppItem
 import sh.hnet.launcher.layout.FolderItem
+import androidx.compose.ui.platform.LocalContext
+import sh.hnet.launcher.LauncherApplication
+import sh.hnet.launcher.layout.HomeModel
+import androidx.compose.ui.layout.onSizeChanged
+import sh.hnet.launcher.layout.ShortcutItem
 import sh.hnet.launcher.widgets.Span
 import sh.hnet.launcher.layout.WidgetItem
 import sh.hnet.launcher.layout.Grid
@@ -270,6 +275,8 @@ private fun PageCells(
     onSettings: () -> Unit,
 ) {
     val drag = LocalDragController.current.state
+    val app = LocalContext.current.applicationContext as LauncherApplication
+    val density = LocalDensity.current.density
     // While a widget's frame shows a long press on the page (a handle held before moving) opens no menu
     val frameOf = LocalWidgetFrame.current
     var menuAt by remember { mutableStateOf(Offset.Zero) }
@@ -281,6 +288,12 @@ private fun PageCells(
             .fillMaxSize()
             .padding(horizontal = 12.dp)
             .onGloballyPositioned { if (current) geometry.grid = it.boundsInWindow() }
+            // The cells at full size, for what is sized outside the home screen (a widget an app asks to pin)
+            .onSizeChanged { size ->
+                if (current && size.width > 0) {
+                    app.home.cells = HomeModel.Cells(size.width / density / grid.columns, size.height / density / grid.rows, grid.columns, grid.rows)
+                }
+            }
             .pointerInput(editing, page) {
                 detectTapGestures(
                     // In edit mode a tap on the page does nothing (a tap beside it leaves edit mode)
@@ -391,6 +404,7 @@ private fun HomeItem(
     when (item) {
         is AppItem -> apps(item.app)?.let { HomeIcon(item, source, page, it, iconSize, labelWidth, editing, onOpen) }
         is FolderItem -> HomeFolder(item, source, page, iconSize, labelWidth, editing, apps, onOpenFolder)
+        is ShortcutItem -> HomeShortcut(item, source, page, iconSize, labelWidth, editing, apps)
         else -> Unit
     }
 }

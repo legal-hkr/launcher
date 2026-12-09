@@ -173,4 +173,8 @@
     <string name="msg_widget_removed">Widget removed: %1$s</string>
     <string name="menu_reconfigure">Reconfigure</string>
     <string name="menu_remove_widget">Remove</string>
+    <string name="title_pin">Add to home screen?</string>
+    <string name="label_pin_widget">%1$s, widget %2$d × %3$d</string>
+    <string name="label_pin_shortcut">%1$s, shortcut</string>
+    <string name="button_add">Add</string>
 </resources>

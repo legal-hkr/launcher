@@ -14,6 +14,7 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
 import androidx.core.graphics.drawable.toDrawable
 import android.os.UserHandle
 import java.util.Optional
@@ -90,14 +91,60 @@ class IconCache(private val context: Context) {
                 layer.draw(canvas)
             }
         } else {
-            // An old icon without layers: smaller, on white, as the system shows it
-            canvas.drawColor(Color.WHITE)
-            val inner = (sizePx * LEGACY_SCALE).roundToInt()
-            val start = (sizePx - inner) / 2
-            drawable.setBounds(start, start, start + inner, start + inner)
-            drawable.draw(canvas)
+            val plain = createBitmap(sizePx, sizePx)
+            drawable.setBounds(0, 0, sizePx, sizePx)
+            drawable.draw(Canvas(plain))
+            val content = shapedContent(plain)
+            if (content != null) {
+                // An icon without layers that is a shape of its own (a round favicon of a web shortcut, the owner,
+                // 9 Dec 2026: a white ring around it): its shape fills the launcher's, as Launcher3 does
+                canvas.drawBitmap(plain, content, android.graphics.Rect(0, 0, sizePx, sizePx), Paint(Paint.FILTER_BITMAP_FLAG))
+            } else {
+                // An old square icon: smaller, on white, as the system shows it
+                canvas.drawColor(Color.WHITE)
+                val inner = (sizePx * LEGACY_SCALE).roundToInt()
+                val start = (sizePx - inner) / 2
+                drawable.setBounds(start, start, start + inner, start + inner)
+                drawable.draw(canvas)
+            }
         }
         return bitmap.asImageBitmap()
+    }
+
+    /**
+     * Where an icon without layers draws, when it is a shape of its own: its corners see-through and its middle
+     * opaque (a circle, a rounded square). Null for a square picture, which needs the white plate.
+     */
+    private fun shapedContent(bitmap: android.graphics.Bitmap): android.graphics.Rect? {
+        val size = bitmap.width
+        val corner = (size * 0.06f).toInt().coerceAtLeast(1)
+        val corners = listOf(corner to corner, size - 1 - corner to corner, corner to size - 1 - corner, size - 1 - corner to size - 1 - corner)
+        if (corners.any { (x, y) -> android.graphics.Color.alpha(bitmap[x, y]) > SEE_THROUGH }) return null
+        if (android.graphics.Color.alpha(bitmap[size / 2, size / 2]) < OPAQUE) return null
+        // The shape's own bounds: its solid part (a soft shadow under it, semi-transparent, doesn't count, or the shape
+        // would sit high with a light crescent under it)
+        var left = size
+        var top = size
+        var right = -1
+        var bottom = -1
+        val row = IntArray(size)
+        for (y in 0 until size) {
+            bitmap.getPixels(row, 0, size, 0, y, size, 1)
+            for (x in 0 until size) {
+                if (android.graphics.Color.alpha(row[x]) >= SOLID) {
+                    if (x < left) left = x
+                    if (x > right) right = x
+                    if (y < top) top = y
+                    if (y > bottom) bottom = y
+                }
+            }
+        }
+        if (right < left || bottom < top) return null
+        // A square around the shape's middle, a hair inside its edge: its antialiased rim falls outside the mask
+        val centerX = (left + right + 1) / 2f
+        val centerY = (top + bottom + 1) / 2f
+        val half = maxOf(right + 1 - left, bottom + 1 - top) / 2f * (1f - OVERSCAN)
+        return android.graphics.Rect((centerX - half).roundToInt(), (centerY - half).roundToInt(), (centerX + half).roundToInt(), (centerY + half).roundToInt())
     }
 
     /**
@@ -141,6 +188,16 @@ class IconCache(private val context: Context) {
 
     private companion object {
         const val LEGACY_SCALE = 0.7f
+
+        /** Alpha below which a pixel counts as see-through, and above which as opaque, for [shapedContent]. */
+        const val SEE_THROUGH = 24
+        const val OPAQUE = 200
+
+        /** Alpha from which a pixel belongs to the shape itself (not its shadow or antialiased rim). */
+        const val SOLID = 128
+
+        /** How much of a shaped icon's edge goes under the mask. */
+        const val OVERSCAN = 0.02f
         const val SHADOW_BLUR_DP = 1f
         const val SHADOW_OFFSET_DP = 1f
         const val SHADOW_ALPHA = 36 // 14 % of 255

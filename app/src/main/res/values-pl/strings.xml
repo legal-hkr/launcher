@@ -170,4 +170,8 @@
     <string name="msg_widget_removed">Usunięto widżet: %1$s</string>
     <string name="menu_reconfigure">Skonfiguruj ponownie</string>
     <string name="menu_remove_widget">Usuń</string>
+    <string name="title_pin">Dodać do ekranu głównego?</string>
+    <string name="label_pin_widget">%1$s, widżet %2$d × %3$d</string>
+    <string name="label_pin_shortcut">%1$s, skrót</string>
+    <string name="button_add">Dodaj</string>
 </resources>

@@ -59,6 +59,9 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
+import androidx.compose.ui.graphics.Color
+import sh.hnet.launcher.ui.components.ShortcutIcon
+import sh.hnet.launcher.apps.ShortcutEntry
 import androidx.compose.material3.toShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import sh.hnet.launcher.ui.components.iconShapePolygon
@@ -97,8 +100,10 @@ class Drag(
     /** A widget: its picture as it was taken (drawn instead of an icon) and its size in cells. */
     val snapshot: ImageBitmap? = null,
     val span: Span = Span(1, 1),
-    /** The name for Remove's snackbar when it isn't the app's or the folder's (a widget's). */
+    /** The name for Remove's snackbar when it isn't the app's or the folder's (a widget's, a shortcut's). */
     val label: String? = null,
+    /** A pinned shortcut: drawn as its own icon with its app's badge. */
+    val shortcut: ShortcutEntry? = null,
 ) {
     /** The item as the home screen knows it: none for an app from a drawer folder (dropped there, it is a new item). */
     val homeItem: Item? get() = item.takeIf { drawerFolder == null }
@@ -118,6 +123,7 @@ class Settle(
     val toScale: Float,
     val hidden: Long?,
     val snapshot: ImageBitmap? = null,
+    val shortcut: ShortcutEntry? = null,
 )
 
 /** The drop targets at the top of the screen (SPEC §7.2). */
@@ -300,7 +306,8 @@ fun DropTargetBar(state: DragState, modifier: Modifier = Modifier) {
         // Remove takes things off the home screen: nothing from the drawer, its folders included
         if (drag.source != DragSource.DRAWER && drag.drawerFolder == null) add(TargetButton.REMOVE)
         if (entry != null) add(TargetButton.INFO)
-        if (entry?.canUninstall == true) add(TargetButton.UNINSTALL)
+        // Not for a pinned shortcut: it would take its whole app
+        if (entry?.canUninstall == true && drag.shortcut == null) add(TargetButton.UNINSTALL)
     }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (button in buttons) {
@@ -384,13 +391,14 @@ private fun LiftedIcon(state: DragState, drag: Drag, iconSize: Dp) {
             shape = iconShape
         },
     ) {
-        DraggedVisual(drag.entry, drag.previews, drag.snapshot, iconSize)
+        DraggedVisual(drag.entry, drag.previews, drag.snapshot, drag.shortcut, iconSize)
     }
 }
 
 @Composable
-private fun DraggedVisual(entry: AppEntry?, previews: List<AppEntry>, snapshot: ImageBitmap?, iconSize: Dp) {
+private fun DraggedVisual(entry: AppEntry?, previews: List<AppEntry>, snapshot: ImageBitmap?, shortcut: ShortcutEntry?, iconSize: Dp) {
     when {
+        shortcut != null -> ShortcutIcon(shortcut, entry, iconSize, Color.Transparent, badge = iconSize * SHORTCUT_BADGE)
         snapshot != null -> {
             val density = LocalDensity.current
             Image(snapshot, contentDescription = null, modifier = Modifier.size(with(density) { snapshot.width.toDp() }, with(density) { snapshot.height.toDp() }))
@@ -428,12 +436,15 @@ private fun SettlingIcon(state: DragState, settle: Settle, iconSize: Dp) {
             shape = iconShape
         },
     ) {
-        DraggedVisual(settle.entry, settle.previews, settle.snapshot, iconSize)
+        DraggedVisual(settle.entry, settle.previews, settle.snapshot, settle.shortcut, iconSize)
     }
 }
 
 /** The lifted icon's scale (SPEC §7.2); a held icon grows to it, so a drag starts at the size the icon has. */
 const val LIFTED = 1.1f
+
+/** A pinned shortcut's app badge against the icon (SPEC §4.1: 40 %). */
+const val SHORTCUT_BADGE = 0.4f
 
 /** A lifted widget's scale: a large picture grows less than an icon. */
 private const val WIDGET_LIFTED = 1.03f

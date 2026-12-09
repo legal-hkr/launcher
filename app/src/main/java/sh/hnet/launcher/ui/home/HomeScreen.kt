@@ -63,6 +63,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import sh.hnet.launcher.layout.Grid
 import sh.hnet.launcher.layout.GridSolver
@@ -119,6 +120,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import sh.hnet.launcher.LauncherApplication
+import sh.hnet.launcher.layout.ShortcutItem
 import sh.hnet.launcher.widgets.Span
 import android.appwidget.AppWidgetProviderInfo
 import androidx.activity.compose.LocalActivity
@@ -524,6 +526,14 @@ fun HomeScreen(
             }
         }
     }
+    // An app's pin request accepted while another app showed: where it went, once the home screen shows (SPEC §11.7)
+    LaunchedEffect(Unit) {
+        app.home.added.filterNotNull().collect { page ->
+            app.home.addedShown()
+            snackbars.currentSnackbarData?.dismiss()
+            snackbars.showSnackbar(addedText.format(page), duration = SnackbarDuration.Short)
+        }
+    }
     val layoutUnreadable = stringResource(R.string.error_layout_unreadable)
     LaunchedEffect(Unit) {
         app.home.problems.collect { problem ->
@@ -639,7 +649,8 @@ fun HomeScreen(
         }
         val dockItems = layout?.dock.orEmpty()
         // A folder is never put into another (SPEC §8.3); an app or a shortcut may join an icon or a folder
-        val merges = dragged.homeItem !is FolderItem && dragged.homeItem !is WidgetItem
+        // (a pinned shortcut neither: a folder's previews are apps)
+        val merges = dragged.homeItem !is FolderItem && dragged.homeItem !is WidgetItem && dragged.homeItem !is ShortcutItem
         val mergeRadius = geometry.iconPx * MERGE_RADIUS
         // A widget never goes into the dock
         if (!editing && dragged.homeItem !is WidgetItem && geometry.dock.inflate(DOCK_SLACK_PX).contains(finger)) {
@@ -652,6 +663,8 @@ fun HomeScreen(
                 val slots = others.size + (if (gap != null) 1 else 0)
                 val slot = geometry.dock.width / slots
                 others.forEachIndexed { index, item ->
+                    // Only apps and folders take others
+                    if (item !is AppItem && item !is FolderItem) return@forEachIndexed
                     val position = if (gap != null && index >= gap) index + 1 else index
                     val center = Offset(geometry.dock.left + slot * (position + 0.5f), geometry.dock.top + geometry.iconPx / 2)
                     val held = previous is DropTarget.Merge && previous.target == item.id
@@ -797,7 +810,7 @@ fun HomeScreen(
         val dragged = drag.drag ?: return@end null
         val from = drag.finger - dragged.grab * drag.liftScale
         val pageScale = if (editing) EDIT_SCALE else 1f
-        fun settle(to: Offset?, toScale: Float, hidden: Long?) = Settle(dragged.entry, dragged.previews, from, drag.liftScale, to, toScale, hidden, dragged.snapshot)
+        fun settle(to: Offset?, toScale: Float, hidden: Long?) = Settle(dragged.entry, dragged.previews, from, drag.liftScale, to, toScale, hidden, dragged.snapshot, dragged.shortcut)
         // Back to where it was, when that is in view; otherwise it fades where it is
         fun back(): Settle {
             val visible = dragged.origin != null && when (dragged.source) {

@@ -85,6 +85,21 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- An app's request to pin a shortcut or a widget (only the default launcher gets them; the request itself
+             comes from the system, so being exported lets nothing else in) -->
+        <activity
+            android:name=".ui.pin.PinRequestActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Launcher.Sheet">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_APPWIDGET" />
+            </intent-filter>
+        </activity>
         <!-- Adding a widget: the system's permission and the provider's configuration, without a screen of its own -->
         <activity
             android:name=".widgets.WidgetSetupActivity"

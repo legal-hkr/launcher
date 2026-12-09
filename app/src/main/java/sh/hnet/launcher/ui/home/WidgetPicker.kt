@@ -223,7 +223,7 @@ private fun PreviewCard(widget: PickerWidget, entry: AppEntry?, cellWidth: Float
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
-            WidgetPreviewContent(widget, entry, natural.first, natural.second, fit)
+            WidgetPreviewContent(widget.provider, entry, natural.first, natural.second, fit)
         }
         Spacer(Modifier.height(8.dp))
         Text(widget.label, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -243,17 +243,21 @@ private sealed interface PreviewSource {
     data object Icon : PreviewSource
 }
 
+/**
+ * A widget's preview at its natural size [width] × [height] drawn at [fit] (also the pin sheet's, SPEC §11.7): [given]
+ * remote views when the app sent its own, else as LOGIKA §16 lists.
+ */
 @Composable
-private fun WidgetPreviewContent(widget: PickerWidget, entry: AppEntry?, width: Dp, height: Dp, fit: Float) {
+internal fun WidgetPreviewContent(provider: WidgetProvider, entry: AppEntry?, width: Dp, height: Dp, fit: Float, given: RemoteViews? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as LauncherApplication
     val density = LocalDensity.current.density
-    val info = widget.provider.info
-    val source by produceState<PreviewSource?>(null, info) {
+    val info = provider.info
+    val source by produceState<PreviewSource?>(null, info, given) {
         value = withContext(Dispatchers.IO) {
             // Whatever a provider's preview throws (a package gone, a drawable without a size), its app's icon stands in
             try {
-                val generated = app.widgets.manager.getWidgetPreview(info.provider, widget.provider.user, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
+                val generated = given ?: app.widgets.manager.getWidgetPreview(info.provider, provider.user, AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN)
                 when {
                     generated != null -> PreviewSource.Views(info, generated)
                     // The preview layout as the widget's initial one, inflated by the host view from the provider's

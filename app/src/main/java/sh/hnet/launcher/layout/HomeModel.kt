@@ -19,6 +19,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import sh.hnet.launcher.Preferences
 import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.apps.ShortcutKey
+import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.widgets.Span
 import sh.hnet.launcher.widgets.WidgetOutcome
 import sh.hnet.launcher.widgets.WidgetProvider
@@ -76,6 +78,21 @@ class HomeModel(
             }
             // The host's unused ids go only beside a layout that was read: a broken file kept aside may still hold them
             set(withWidgetsCleaned(layout, deleteUnused = read is LayoutRead.Found))
+            // Pins: beside a layout that was read the system learns which it holds (stale ones are let go); beside a
+            // broken one nothing is unpinned, a fixed file may still want them
+            told = pinsOf(_layout.value ?: layout)
+            compareWithSystem = read is LayoutRead.Found
+            scope.launch(Dispatchers.Main) {
+                // One at a time, in order: an older unpin arriving after a newer pin would lose a shortcut for good
+                for ((key, ids) in pinRequests) {
+                    if (!apps.pinShortcuts(key.first, key.second, ids.toList())) {
+                        // Not told (no home role, a locked profile): told again at the next change
+                        told = told?.minus(key)
+                    }
+                }
+            }
+            refreshPinned()
+            scope.launch(Dispatchers.Main) { apps.shortcutsChanged.collect { refreshPinned() } }
             for (event in events) {
                 try {
                     onPackage(event)
@@ -239,6 +256,8 @@ class HomeModel(
     fun remove(id: Long): Removed? {
         val current = _layout.value ?: return null
         val (layout, removed) = LayoutOps.remove(current, id)
+        // A shortcut stays pinned while Undo is offered
+        (removed?.item as? ShortcutItem)?.let { hold(it.shortcut) }
         if (removed != null) set(layout)
         return removed
     }
@@ -296,6 +315,11 @@ class HomeModel(
 
     /** A removed widget's id goes once its Undo has passed (LOGIKA §13.3), unless it came back meanwhile. */
     fun forgetRemoved(removed: Removed) {
+        (removed.item as? ShortcutItem)?.let { shortcut ->
+            release(shortcut.shortcut)
+            _layout.value?.let(::syncPins)
+            return
+        }
         val widget = removed.item as? WidgetItem ?: return
         val back = _layout.value?.let { layout -> LayoutOps.widgets(layout).any { it.id == widget.id } } == true
         if (!back) widget.appWidgetId?.let(widgets::delete)
@@ -319,6 +343,16 @@ class HomeModel(
     /** Puts [removed] back, unless its app was uninstalled meanwhile (it would hold a cell without an icon). */
     fun undo(removed: Removed) {
         val item = removed.item
+        if (item is ShortcutItem) {
+            release(item.shortcut)
+            // Its app gone, or its shortcut no longer pinned (the app removed it): it would come back as a ghost
+            val appThere = apps.apps.value.of(item.shortcut.profile).any { it.key.packageName == item.shortcut.packageName }
+            if (!appThere || item.shortcut !in _pinned.value) {
+                _layout.value?.let(::syncPins)
+                return
+            }
+            shortcutAdditions++
+        }
         if (item is AppItem && apps.apps.value.find(item.app) == null) return
         // A widget whose app went meanwhile would only show its failed frame
         if (item is WidgetItem && item.appWidgetId?.let(widgets::info) == null) return
@@ -329,6 +363,151 @@ class HomeModel(
     private fun set(layout: Layout) {
         _layout.value = layout
         store.save(layout)
+        syncPins(layout)
+    }
+
+    // Pinned shortcuts (SPEC §4.1, LOGIKA §16): the system keeps a launcher's pinned shortcuts as long as the launcher
+    // says it holds them. Every change of the home screen tells it, per package and profile, the ids there now.
+
+    private val _pinned = MutableStateFlow<Map<ShortcutKey, ShortcutEntry>>(emptyMap())
+    /** The pinned shortcuts as the system has them (their labels, icons, whether enabled), for drawing them. */
+    val pinned: StateFlow<Map<ShortcutKey, ShortcutEntry>> = _pinned.asStateFlow()
+
+    /** What the system was last told, per package and profile; null until it is known what it holds. */
+    private var told: Map<Pair<String, Profile>, Set<String>>? = null
+
+    /**
+     * Shortcuts removed with Undo still offered, counted (the same shortcut may be on the screen twice): they stay
+     * pinned until it has passed – an unpinned shortcut that exists only as a pin can't be pinned again.
+     */
+    private val held = mutableMapOf<ShortcutKey, Int>()
+
+    /** Whether the system's own pins are still to be read once (beside a layout that was read): stale ones go then. */
+    private var compareWithSystem = false
+
+    /** The pin calls, made one at a time in order. */
+    private val pinRequests = Channel<Pair<Pair<String, Profile>, Set<String>>>(Channel.UNLIMITED)
+
+    /** Counts the home screen's own additions of shortcuts: a refresh asked before one mustn't take it away. */
+    private var shortcutAdditions = 0
+
+    private fun hold(key: ShortcutKey) {
+        held[key] = (held[key] ?: 0) + 1
+    }
+
+    private fun release(key: ShortcutKey) {
+        val left = (held[key] ?: 0) - 1
+        if (left > 0) held[key] = left else held -= key
+    }
+
+    private fun pinsOf(layout: Layout): Map<Pair<String, Profile>, Set<String>> {
+        val keys = mutableListOf<ShortcutKey>()
+        fun collect(item: Item) {
+            when (item) {
+                is ShortcutItem -> keys += item.shortcut
+                is FolderItem -> item.items.forEach(::collect)
+                else -> Unit
+            }
+        }
+        layout.dock.forEach(::collect)
+        layout.grids.values.forEach { grid -> grid.pages.forEach { page -> page.items.forEach { collect(it.item) } } }
+        return (keys + held.keys).groupBy({ it.packageName to it.profile }, { it.id }).mapValues { it.value.toSet() }
+    }
+
+    private fun syncPins(layout: Layout) {
+        val before = told ?: return
+        val now = pinsOf(layout)
+        told = now
+        for (key in before.keys + now.keys) {
+            val ids = now[key].orEmpty()
+            if (ids != before[key].orEmpty()) pinRequests.trySend(key to ids)
+        }
+    }
+
+    /**
+     * The pinned shortcuts asked again (at the start, after a change of any app's shortcuts). Shortcuts on the home
+     * screen that the system no longer has (their app removed them) go, in profiles that could be asked.
+     */
+    private suspend fun refreshPinned() {
+        val additions = shortcutAdditions
+        val pins = apps.pinnedShortcuts() ?: return
+        val found = pins.found
+        // Something was added while the system was asked: its answer may predate that, so it only adds what it knows
+        if (shortcutAdditions != additions) {
+            _pinned.value += found
+            return
+        }
+        _pinned.value = found
+        // Beside a layout that was read, once: the system learns that pins the home screen doesn't hold go (in the
+        // profiles that answered; the others keep what they have)
+        if (compareWithSystem) {
+            compareWithSystem = false
+            val system = found.keys.groupBy({ it.packageName to it.profile }, { it.id }).mapValues { it.value.toSet() }
+            told = told.orEmpty().filterKeys { it.second !in pins.answered } + system
+            _layout.value?.let(::syncPins)
+        }
+        val current = _layout.value ?: return
+        val gone = LayoutOps.removeWhere(current) { it is ShortcutItem && it.shortcut.profile in pins.answered && it.shortcut !in found && it.shortcut !in held }
+        if (gone != current) set(gone)
+    }
+
+    /** The home screen's cells in dp and the grid, as last laid out (widget sizes outside the home screen, SPEC §11.7). */
+    var cells: Cells = Cells(0f, 0f, 0, 0)
+        get() {
+            if (field.columns <= 0) return estimatedCells()
+            // The grid changed while the home screen wasn't drawn: the same area in the new number of cells
+            val grid = _layout.value?.let { LayoutOps.grid(it) } ?: return field
+            if (grid.columns == field.columns && grid.rows == field.rows) return field
+            return Cells(field.width * field.columns / grid.columns, field.height * field.rows / grid.rows, grid.columns, grid.rows)
+        }
+
+    data class Cells(val width: Float, val height: Float, val columns: Int, val rows: Int)
+
+    /** Before the home screen was ever laid out in this process: from the screen's size and the grid. */
+    private fun estimatedCells(): Cells {
+        val grid = _layout.value?.let { LayoutOps.grid(it) }
+        val columns = grid?.columns ?: startingColumns()
+        val rows = grid?.rows ?: ROWS
+        val configuration = context.resources.configuration
+        // The bars, the field, the dock and the indicator take about this much of the height (SPEC §4.1)
+        return Cells((configuration.screenWidthDp - 24f) / columns, (configuration.screenHeightDp - ESTIMATED_CHROME_DP) / rows, columns, rows)
+    }
+
+    private val _added = MutableStateFlow<Int?>(null)
+    /** A pin request accepted while the home screen didn't show: the page it went to, said once it shows (SPEC §11.7). */
+    val added: StateFlow<Int?> = _added.asStateFlow()
+
+    fun pinnedAdded(page: Int?) {
+        if (page != null) _added.value = page
+    }
+
+    fun addedShown() {
+        _added.value = null
+    }
+
+    /** A widget accepted from an app's pin request, bound already to [appWidgetId]; the page it went to, from 1. */
+    fun addPinnedWidget(provider: WidgetProvider, span: Span, appWidgetId: Int): Int? {
+        val current = _layout.value?.takeIf { it.grids[Layout.COMPACT] != null } ?: return null
+        val (counted, id) = LayoutOps.newId(current)
+        val item = WidgetItem(id, appWidgetId, provider.component.flattenToString(), provider.profile)
+        val (layout, cell) = LayoutOps.addToFirstFree(counted, item, w = span.x, h = span.y)
+        set(layout)
+        scope.launch { preferences.setWidgetBound() }
+        return cell.page + 1
+    }
+
+    /**
+     * A shortcut accepted from an app's pin request (SPEC §11.7) in the first free cell; the page it went to, from 1.
+     * The request's acceptance pinned it already.
+     */
+    fun addShortcut(entry: ShortcutEntry): Int? {
+        val current = _layout.value?.takeIf { it.grids[Layout.COMPACT] != null } ?: return null
+        val (counted, id) = LayoutOps.newId(current)
+        val (layout, cell) = LayoutOps.addToFirstFree(counted, ShortcutItem(id, entry.key, entry.shortLabel.ifEmpty { entry.longLabel }))
+        shortcutAdditions++
+        _pinned.value += entry.key to entry
+        set(layout)
+        return cell.page + 1
     }
 
     private suspend fun onPackage(event: PackageEvent) {
@@ -414,6 +593,7 @@ class HomeModel(
 
     private companion object {
         const val ROWS = 5
+        const val ESTIMATED_CHROME_DP = 230f
         const val FIRST_ROW = 4
         val FAMILY = listOf("sh.hnet.calendar", "sh.hnet.gallery", "sh.hnet.music", "sh.hnet.contacts")
     }

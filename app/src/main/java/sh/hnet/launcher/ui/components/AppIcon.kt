@@ -78,7 +78,7 @@ fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier) {
  * (the row's color) (SPEC §9.4). A shortcut without an icon of its own shows its app's icon, without the badge.
  */
 @Composable
-fun ShortcutIcon(entry: ShortcutEntry, app: AppEntry?, size: Dp, ringColor: Color, modifier: Modifier = Modifier, showBadge: Boolean = true) {
+fun ShortcutIcon(entry: ShortcutEntry, app: AppEntry?, size: Dp, ringColor: Color, modifier: Modifier = Modifier, showBadge: Boolean = true, badge: Dp = BADGE) {
     val icons = iconCache()
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
     // Loaded or not, and the shortcut's own icon (null when it has none)
@@ -93,10 +93,10 @@ fun ShortcutIcon(entry: ShortcutEntry, app: AppEntry?, size: Dp, ringColor: Colo
             ShapedIcon(bitmap, size, sizePx)
             if (app != null && showBadge) {
                 Box(
-                    Modifier.align(Alignment.BottomEnd).size(BADGE + 4.dp).clip(CircleShape).background(ringColor),
+                    Modifier.align(Alignment.BottomEnd).size(badge + 4.dp).clip(CircleShape).background(ringColor),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AppIcon(app, BADGE)
+                    AppIcon(app, badge)
                 }
             }
         }
