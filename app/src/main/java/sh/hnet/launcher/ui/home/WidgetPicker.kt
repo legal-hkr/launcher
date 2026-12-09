@@ -1,5 +1,6 @@
 package sh.hnet.launcher.ui.home
 
+import sh.hnet.launcher.widgets.UnpaddedWidgetView
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetProviderInfo
 import android.widget.RemoteViews
@@ -424,7 +425,7 @@ internal fun WidgetPreviewContent(provider: WidgetProvider, entry: AppEntry?, wi
 }
 
 /** A preview is a picture: its buttons take no touch, the card under it does. */
-private class PreviewView(context: android.content.Context) : AppWidgetHostView(context) {
+private class PreviewView(context: android.content.Context) : UnpaddedWidgetView(context) {
     override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean = true
 
     @android.annotation.SuppressLint("ClickableViewAccessibility")

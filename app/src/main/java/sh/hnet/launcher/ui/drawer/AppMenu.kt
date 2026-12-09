@@ -2,6 +2,7 @@
 
 package sh.hnet.launcher.ui.drawer
 
+import sh.hnet.launcher.GridChoice
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -147,7 +148,7 @@ fun AppMenu(
                                 onLift = { lifted = true },
                                 onStart = { _, _, _ ->
                                     // Held by its middle, growing from the menu's 24 dp icon to the home screen's
-                                    val iconPx = dragging.iconPx.takeIf { it > 0f } ?: with(density) { 56.dp.toPx() }
+                                    val iconPx = dragging.iconPx.takeIf { it > 0f } ?: with(density) { GridChoice.MEDIUM.iconDp.dp.toPx() }
                                     Drag(
                                         item = null,
                                         entry = entry,

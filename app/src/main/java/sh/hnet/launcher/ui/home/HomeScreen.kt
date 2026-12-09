@@ -265,7 +265,9 @@ fun HomeScreen(
     val drawer = remember { DrawerState(scope, spec, onClosing = { hideKeyboard() }, onReset = { query.clearText() }) }
     val browser by app.apps.browser.collectAsStateWithLifecycle()
     // Settings › Home screen (SPEC §15.2)
-    val iconSizeDp = (grid?.let { GridChoice.of(it.columns, it.rows) } ?: GridChoice.MEDIUM).iconDp
+    val gridChoice = grid?.let { GridChoice.of(it.columns, it.rows) } ?: GridChoice.MEDIUM
+    val iconSizeDp = gridChoice.iconDp
+    val labelSize = gridChoice.labelSp
     val labelsOn by app.preferences.labels.collectAsStateWithLifecycle(true)
     val twoLines by app.preferences.twoLineLabels.collectAsStateWithLifecycle(false)
     val searchFieldOn by app.preferences.searchField.collectAsStateWithLifecycle(true)
@@ -603,7 +605,7 @@ fun HomeScreen(
             val info = item.appWidgetId?.let(app.widgets::info) ?: return@describe null
             val current = grid ?: return@describe null
             val placed = layout?.let { LayoutOps.placed(it, item.id) } ?: return@describe null
-            val cellWidth = (geometry.page.width / density.density - 24f) / current.columns
+            val cellWidth = geometry.grid.width / density.density / current.columns
             val cellHeight = geometry.page.height / density.density / current.rows
             val limits = app.widgets.limits(info, Span(placed.spanX, placed.spanY), cellWidth, cellHeight, current.columns, current.rows)
             val reconfigurable = info.configure != null && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
@@ -935,7 +937,7 @@ fun HomeScreen(
     fun cellIcon(x: Int, y: Int, scale: Float): Offset {
         // The page as it will stand after the drop (back at full size, or edit mode's), shrunk toward its bottom
         val box = geometry.page
-        val padding = with(density) { 12.dp.toPx() } * scale
+        val padding = with(density) { PAGE_PADDING.toPx() } * scale
         val pageWidth = box.width * scale
         val left = box.center.x - pageWidth / 2 + padding
         val top = box.bottom - box.height * scale
@@ -951,7 +953,7 @@ fun HomeScreen(
     // Where a widget's picture stands in its cells: their top left and the padding (SPEC §11.4)
     fun cellWidget(x: Int, y: Int, scale: Float): Offset {
         val box = geometry.page
-        val padding = with(density) { 12.dp.toPx() } * scale
+        val padding = with(density) { PAGE_PADDING.toPx() } * scale
         val pageWidth = box.width * scale
         val left = box.center.x - pageWidth / 2 + padding
         val top = box.bottom - box.height * scale
@@ -1110,8 +1112,8 @@ fun HomeScreen(
                 if (folderId != null && item != null && folderProgress.targetValue > 0f) {
                     if (fromDrawerFolder != null) app.home.drawerReorder(fromDrawerFolder, folderId, item.id, target.index) else app.home.reorder(folderId, item.id, target.index)
                     val cell = folderGeometry.cellAt(target.index)
-                    // A folder's cell has its own label: one line under a 6 dp gap, whatever the pages' labels are
-                    val to = Offset(cell.center.x - geometry.iconPx / 2, cell.top + (cell.height - geometry.iconPx - with(density) { 6.dp.toPx() } - geometry.linePx) / 2)
+                    // A folder's cell has its own label: one line under the label gap, whatever the pages' labels are
+                    val to = Offset(cell.center.x - geometry.iconPx / 2, cell.top + (cell.height - geometry.iconPx - with(density) { LABEL_GAP.toPx() } - geometry.linePx) / 2)
                     settle(to, 1f, item.id)
                 } else {
                     back()
@@ -1164,20 +1166,20 @@ fun HomeScreen(
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 4.dp
         val travelPx = with(density) { (maxHeight - top).toPx() }
         val topPx = with(density) { top.toPx() }
-        // The icon size (SPEC §4.2): from the grid choice (56 dp at 4 × 5, 48 dp at 5 × 6), but no wider than the cell less 12 dp, and small enough
+        // The icon size (SPEC §4.2): from the grid choice (60 dp at 4 × 5, 52 dp at 5 × 6), but no wider than the cell less 12 dp, and small enough
         // that icon, gap and labels fit a row at the font scale in use; the dock and the drawer use the same
         val columns = grid?.columns ?: GridChoice.MEDIUM.columns
         val rows = grid?.rows ?: GridChoice.MEDIUM.rows
         val insets = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        val labelHeight = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
+        val labelHeight = with(density) { labelStyle(MaterialTheme.typography.bodySmall, labelSize).lineHeight.toDp() }
         // Without the search field its 56 dp and the 24 dp over it go to the grid
         val fixed = insets + 8.dp + 16.dp + 6.dp + 24.dp + (if (searchFieldOn) 24.dp + 56.dp else 0.dp) + 12.dp
         // As wide as a cell less 12 dp, and as a dock slot less 8 dp (SPEC §5.3): a full dock of 6 on a narrow phone
         // makes all icons a little smaller rather than touching (the same size everywhere, SPEC §5.1)
         val dockCount = layout?.dock?.size ?: 0
-        val byWidth = minOf((maxWidth - 24.dp) / columns - 12.dp, if (dockCount > 0) (maxWidth - 24.dp) / dockCount - 8.dp else maxWidth)
+        val byWidth = minOf((maxWidth - PAGE_PADDING * 2) / columns - 12.dp, if (dockCount > 0) (maxWidth - 24.dp) / dockCount - 8.dp else maxWidth)
         fun sizeFor(lines: Int): Dp {
-            val labels = ((if (lines > 0) 6.dp else 0.dp) + labelHeight * lines) * rows
+            val labels = ((if (lines > 0) LABEL_GAP else 0.dp) + labelHeight * lines) * rows
             // The dock's row is one more icon high; without the field it is at least edit mode's 56 dp buttons, so
             // the pages don't jump when the mode starts
             val shared = minOf(iconSizeDp.dp, byWidth, (maxHeight - fixed - labels) / (rows + 1))
@@ -1186,7 +1188,7 @@ fun HomeScreen(
         // Labels give way before icons get too small (many rows, two lines, a large font): two lines become one, then none
         val shownLines = (labelLines downTo 0).firstOrNull { sizeFor(it) >= MIN_ICON } ?: 0
         val iconSize = sizeFor(shownLines).coerceAtLeast(MIN_ICON)
-        val labelGap = if (shownLines > 0) 6.dp else 0.dp
+        val labelGap = if (shownLines > 0) LABEL_GAP else 0.dp
         val bottomRow = if (searchFieldOn) iconSize else maxOf(iconSize, EDIT_ROW)
         geometry.iconPx = with(density) { iconSize.toPx() }
         dragController.iconPx = geometry.iconPx
@@ -1233,7 +1235,7 @@ fun HomeScreen(
         ) {
             // SPEC §4.1, from the top: the status bar, 8 dp, the grid; from the bottom: the navigation bar, 12 dp, the
             // field, 24 dp, the dock, 24 dp, the page indicator, 16 dp
-            CompositionLocalProvider(LocalWallpaperText provides WallpaperText(darkText), LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalLabelLines provides shownLines, LocalWidgetFrame provides widgetFrame, LocalUnfolding provides unfolding) {
+            CompositionLocalProvider(LocalWallpaperText provides WallpaperText(darkText), LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalLabelLines provides shownLines, LocalWidgetFrame provides widgetFrame, LocalUnfolding provides unfolding, LocalLabelSize provides labelSize) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     Spacer(Modifier.height(8.dp))
                     if (grid != null) {
@@ -1346,7 +1348,7 @@ fun HomeScreen(
                     // The sheet takes every touch on it: nothing reaches the home screen under it
                     .draggable(dragState, Orientation.Vertical, onDragStopped = { drawer.settle(it, flingPx) }),
             ) {
-                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalDrawerTargets provides drawerTargets, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp, LocalThemedIcons provides LocalDrawerThemedIcons.current) {
+                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalDrawerTargets provides drawerTargets, LocalSnackbarLift provides if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp, LocalThemedIcons provides LocalDrawerThemedIcons.current, LocalLabelSize provides labelSize) {
                     AppDrawer(
                         drawer = drawer,
                         columns = columns,
@@ -1408,7 +1410,7 @@ fun HomeScreen(
             } else {
                 // A drawer folder's apps as the drawer's
                 val themedHere = if (open.drawer != null) LocalDrawerThemedIcons.current else LocalThemedIcons.current
-                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalThemedIcons provides themedHere) {
+                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalThemedIcons provides themedHere, LocalLabelSize provides labelSize) {
                     FolderPanel(
                         folder = folder,
                         open = open,

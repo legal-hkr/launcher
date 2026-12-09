@@ -2,6 +2,8 @@
 
 package sh.hnet.launcher.ui.home
 
+import androidx.compose.ui.unit.sp
+import sh.hnet.launcher.GridChoice
 import sh.hnet.launcher.ui.components.LocalNotificationDots
 import sh.hnet.launcher.ui.components.folderColor
 import androidx.compose.ui.geometry.CornerRadius
@@ -214,12 +216,25 @@ private const val PANEL_GLASS_SHARP = 0.28f
 private const val PANEL_EDGE = 0.7f
 private val PANEL_RADIUS = 28.dp
 private val PANEL_SHAPE = RoundedCornerShape(PANEL_RADIUS)
+private val PANEL_OVER = 8.dp
 
 /** The gap between a shrunk page and the neighbor peeking beside it. */
 private val PEEK_GAP = 8.dp
 
-/** The gap between an icon and its label (SPEC §4.3). */
-private val LABEL_GAP = 6.dp
+/** The gap between an icon and its label (Launcher3's 8 dp, owner, 9 Dec 2026; SPEC §4.3 had 6 dp). */
+internal val LABEL_GAP = 8.dp
+
+/** The pages' side padding (Launcher3's 8 dp for a 4 × 5 grid, owner, 9 Dec 2026; was 12 dp). */
+internal val PAGE_PADDING = 8.dp
+
+/** The labels' size by the grid choice (owner, 9 Dec 2026: as the system's launcher), provided by the home screen. */
+val LocalLabelSize = staticCompositionLocalOf { GridChoice.MEDIUM.labelSp }
+
+/** An icon's label: the theme's small body text at the grid's size, without its letter spacing (as Launcher3). */
+@Composable
+fun iconLabelStyle(): TextStyle = labelStyle(MaterialTheme.typography.bodySmall, LocalLabelSize.current)
+
+fun labelStyle(base: TextStyle, sp: Float): TextStyle = base.copy(fontSize = sp.sp, lineHeight = (sp * 4f / 3f).sp, letterSpacing = 0.sp)
 
 /**
  * The pages (SPEC §4.1): a pager of the grid's pages, each a grid of cells where items stand by their cell
@@ -284,12 +299,16 @@ fun Pages(
                 .drawBehind {
                     val amount = shrink()
                     if (amount <= 0f) return@drawBehind
-                    drawOutline(PANEL_SHAPE.createOutline(size, layoutDirection, this), glass.copy(alpha = glass.alpha * amount))
-                    // As a border: the line inside the edge
-                    val line = 2.dp.toPx()
-                    inset(line / 2) {
-                        val radius = PANEL_RADIUS.toPx() - line / 2
-                        drawRoundRect(edge.copy(alpha = edge.alpha * amount), cornerRadius = CornerRadius(radius, radius), style = Stroke(line))
+                    // A little taller than the page: widgets fill their cells to its top and bottom
+                    val over = PANEL_OVER.toPx()
+                    inset(0f, -over, 0f, -over) {
+                        drawOutline(PANEL_SHAPE.createOutline(size, layoutDirection, this), glass.copy(alpha = glass.alpha * amount))
+                        // As a border: the line inside the edge
+                        val line = 2.dp.toPx()
+                        inset(line / 2) {
+                            val radius = PANEL_RADIUS.toPx() - line / 2
+                            drawRoundRect(edge.copy(alpha = edge.alpha * amount), cornerRadius = CornerRadius(radius, radius), style = Stroke(line))
+                        }
                     }
                 },
         ) {
@@ -331,7 +350,7 @@ private fun PageCells(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = PAGE_PADDING)
             .onGloballyPositioned { if (current) geometry.grid = it.boundsInWindow() }
             // The cells at full size, for what is sized outside the home screen (a widget an app asks to pin)
             .onSizeChanged { size ->
@@ -371,7 +390,6 @@ private fun PageCells(
                 Modifier
                     .offset(cellWidth * x, cellHeight * y)
                     .size(cellWidth * (span?.x ?: 1), cellHeight * (span?.y ?: 1))
-                    .padding(4.dp)
                     .border(2.dp, color, RoundedCornerShape(20.dp)),
             )
             if (noRoom) NoRoomChip(Modifier.offset(cellWidth * x, cellHeight * y - 12.dp).width(cellWidth))
@@ -630,7 +648,7 @@ private fun HomeFolder(
             Spacer(Modifier.height(LABEL_GAP))
             Text(
                 folder.name,
-                style = text.style(MaterialTheme.typography.bodySmall, density),
+                style = text.style(iconLabelStyle(), density),
                 // Always as many lines high as set: every icon of a row stands at the same height
                 maxLines = LocalLabelLines.current,
                 minLines = LocalLabelLines.current,
@@ -722,7 +740,7 @@ private fun HomeIcon(item: AppItem, source: DragSource, page: Int?, entry: AppEn
             Text(
                 entry.label,
                 modifier = Modifier.width(labelWidth).graphicsLayer { alpha = 1f - folding },
-                style = text.style(MaterialTheme.typography.bodySmall, density),
+                style = text.style(iconLabelStyle(), density),
                 // Always as many lines high as set: every icon of a row stands at the same height
                 maxLines = LocalLabelLines.current,
                 minLines = LocalLabelLines.current,

@@ -84,7 +84,7 @@ class Widgets(private val context: Context) {
 
     /**
      * The provider's size in cells of [cellWidth] × [cellHeight] dp (LOGIKA §16): its target cells when it gives them,
-     * else its minimum size with the 6 dp padding on each side; never past the grid.
+     * else its minimum size with the padding on each side (none now); never past the grid.
      */
     fun span(info: AppWidgetProviderInfo, cellWidth: Float, cellHeight: Float, columns: Int, rows: Int): Span {
         val density = context.resources.displayMetrics.density
@@ -128,8 +128,8 @@ class Widgets(private val context: Context) {
     }
 
     companion object {
-        /** A widget fills its cells less this on each side (SPEC §11.4). */
-        const val PADDING_DP = 6f
+        /** A widget fills its cells less this on each side: none, as Launcher3 without spacing between cells (owner, 9 Dec 2026: widgets as roomy as the system's; SPEC §11.4 had 6 dp). */
+        const val PADDING_DP = 0f
 
         fun sizeOf(span: Span, cellWidth: Float, cellHeight: Float) =
             SizeF(span.x * cellWidth - 2 * PADDING_DP, span.y * cellHeight - 2 * PADDING_DP)
@@ -151,7 +151,29 @@ class LauncherWidgetHost(context: Context) : AppWidgetHost(context, HOST_ID) {
 }
 
 /** A widget's view; [failed] once its content couldn't be made (the home screen shows its own frame instead). */
-class LauncherWidgetView(context: Context) : AppWidgetHostView(context) {
+/**
+ * A widget's view without the framework's default 8 dp padding (`AppWidgetHostView.setAppWidget` adds it): the launcher
+ * sizes widgets itself, as Launcher3 does (`NavigableAppWidgetHostView`), so a widget fills its cells (owner,
+ * 9 Dec 2026: widgets as roomy as the system's).
+ */
+open class UnpaddedWidgetView(context: Context) : AppWidgetHostView(context) {
+    private var keepPadding = false
+
+    override fun setAppWidget(appWidgetId: Int, info: AppWidgetProviderInfo?) {
+        keepPadding = true
+        try {
+            super.setAppWidget(appWidgetId, info)
+        } finally {
+            keepPadding = false
+        }
+    }
+
+    override fun setPadding(left: Int, top: Int, right: Int, bottom: Int) {
+        if (!keepPadding) super.setPadding(left, top, right, bottom)
+    }
+}
+
+class LauncherWidgetView(context: Context) : UnpaddedWidgetView(context) {
     var failed by mutableStateOf(false)
         private set
 

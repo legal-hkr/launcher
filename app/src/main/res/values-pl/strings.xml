@@ -194,7 +194,6 @@
     <string name="button_not_now">Nie teraz</string>
     <string name="title_show_default">Pokazać aplikację %1$s?</string>
     <string name="desc_show_default">%1$s jest znowu domyślną aplikacją. Jej ikona jest ukryta.</string>
-    <string name="label_all_apps">Wszystkie</string>
     <string name="title_grid">Siatka i rozmiar ikon</string>
     <string name="label_grid_medium">4 × 5 (średnie)</string>
     <string name="label_grid_small">5 × 6 (małe)</string>

@@ -180,6 +180,11 @@ fun WidgetFrameOverlay(frame: WidgetFrame, grid: Grid, pageIndex: Int, cellWidth
             Side.TOP -> t = (startTop + dy).coerceIn(cellHeight * maxOf(0, frame.startY + frame.startH - limits.maxH) + inset, maxOf(cellHeight * maxOf(0, frame.startY + frame.startH - limits.maxH), cellHeight * (frame.startY + frame.startH - limits.minH)) + inset)
         }
     }
+    // Handles stay on the screen: with the pages' 8 dp padding and widgets filling their cells, an outer column's frame
+    // would put half a handle past the screen's edge
+    val edge = HANDLE / 2 - PAGE_PADDING
+    l = l.coerceAtLeast(edge)
+    r = r.coerceAtMost(cellWidth * grid.columns - edge)
     val spec = if (side != null) snap() else MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
     val left by animateDpAsState(l, spec, label = "frameLeft")
     val top by animateDpAsState(t, spec, label = "frameTop")

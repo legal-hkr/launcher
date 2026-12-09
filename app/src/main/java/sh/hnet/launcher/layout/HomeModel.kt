@@ -1,5 +1,6 @@
 package sh.hnet.launcher.layout
 
+import sh.hnet.launcher.ui.home.PAGE_PADDING
 import sh.hnet.launcher.GridChoice
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -656,7 +657,7 @@ class HomeModel(
         val rows = grid?.rows ?: GridChoice.MEDIUM.rows
         val configuration = context.resources.configuration
         // The bars, the field, the dock and the indicator take about this much of the height (SPEC §4.1)
-        return Cells((configuration.screenWidthDp - 24f) / columns, (configuration.screenHeightDp - ESTIMATED_CHROME_DP) / rows, columns, rows)
+        return Cells((configuration.screenWidthDp - PAGE_PADDING.value * 2) / columns, (configuration.screenHeightDp - ESTIMATED_CHROME_DP) / rows, columns, rows)
     }
 
     private val _added = MutableStateFlow<Int?>(null)

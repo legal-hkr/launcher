@@ -1,5 +1,9 @@
 package sh.hnet.launcher.ui.components
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.res.colorResource
 import androidx.compose.runtime.Immutable
 import android.os.UserHandle
 import androidx.compose.ui.graphics.graphicsLayer
@@ -118,6 +122,29 @@ fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier, dot: Boole
     }
 }
 
+/**
+ * The dot's color as Launcher3's (`notification_dot_color_*`, measured on the system's launcher, owner, 9 Dec 2026):
+ * the tertiary accent – in the dark its light tone (`system_accent3_100`), in the light its dark tone brought up to
+ * 70 % lightness (Launcher3's `DotRenderer` lifts darker colors there, for the dark ring around icons).
+ */
+@Composable
+private fun dotColor(): Color {
+    val dark = isSystemInDarkTheme()
+    val base = colorResource(if (dark) android.R.color.system_accent3_100 else android.R.color.system_accent3_600)
+    return remember(base) {
+        val argb = base.toArgb()
+        if (ColorUtils.calculateLuminance(argb) >= DOT_LIGHTNESS) {
+            base
+        } else {
+            val lab = DoubleArray(3)
+            ColorUtils.colorToLAB(argb, lab)
+            Color(ColorUtils.LABToColor(100.0 * DOT_LIGHTNESS, lab[1], lab[2]))
+        }
+    }
+}
+
+private const val DOT_LIGHTNESS = 0.70
+
 private const val DOT_FILL = 0.225f
 private const val DOT_RING = 0.014f
 private const val DIAGONAL = 0.70710677f
@@ -175,16 +202,18 @@ private fun ShapedIcon(bitmap: ImageBitmap?, size: Dp, sizePx: Int, modifier: Mo
 }
 
 /**
- * A themed icon (SPEC §4.2): the app's monochrome layer in `primary` on `surfaceContainerHigh`, the home screen's
- * search field's color (owner, 9 Dec 2026: the SPEC's `onPrimaryContainer` on `primaryContainer` came out inverted
- * under the system's monochrome style, whose containers are light in the dark theme and dark in the light one), in
- * the launcher's shape, without a shadow.
+ * A themed icon (SPEC §4.2): the app's monochrome layer in the system launcher's tone (accent 1 at 700, 200 in the
+ * dark) on `surfaceContainerHigh`, the home screen's search field's color (owner, 9 Dec 2026: the SPEC's
+ * `onPrimaryContainer` on `primaryContainer` came out inverted under the system's monochrome style, whose containers
+ * are light in the dark theme and dark in the light one), in the launcher's shape, without a shadow.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ThemedIcon(monochrome: ImageBitmap, size: Dp) {
     val shape = iconShapePolygon.toShape()
-    val tint = MaterialTheme.colorScheme.primary
+    // The system launcher's own tones (iconloaderlib's themed_icon_color): softer than the theme's primary, which
+    // Android 16 and later make more saturated (owner, 9 Dec 2026: too much for the eyes at high contrast)
+    val tint = colorResource(if (isSystemInDarkTheme()) android.R.color.system_accent1_200 else android.R.color.system_accent1_700)
     Box(Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Image(monochrome, contentDescription = null, colorFilter = ColorFilter.tint(tint), modifier = Modifier.matchParentSize())
     }
@@ -205,9 +234,9 @@ data class NotificationDots(private val apps: Set<Pair<String, UserHandle>> = em
 val LocalNotificationDots = compositionLocalOf { NotificationDots() }
 
 /**
- * A notification dot, as the system's launcher draws it (owner's screenshots, 9 Dec 2026, over SPEC §4.6): `primary`,
+ * A notification dot, as the system's launcher draws it (owner's screenshots, 9 Dec 2026, over SPEC §4.6): [dotColor],
  * 22.5 % of the icon across, its middle on the icon's circle at the top end (45°); no count. On a colored icon a thin
- * `surface` ring (1.4 % of the icon, outside the color) sets it apart; a themed one needs none, its color filling the
+ * white ring (1.4 % of the icon, outside the color, as the system's in both themes) sets it apart; a themed one needs none, its color filling the
  * same size (owner, 9 Dec 2026). Grows in and out (`fastSpatial`).
  */
 @Composable
@@ -219,8 +248,7 @@ private fun BoxScope.NotificationDot(visible: Boolean, iconSize: Dp, ring: Boole
     val fill = if (ring) iconSize * DOT_FILL else dot
     // The middle on the circle at 45°: (0.5 + 0.5 cos 45°, 0.5 − 0.5 sin 45°) of the icon
     val middle = 0.5f + 0.5f * DIAGONAL
-    val color = MaterialTheme.colorScheme.primary
-    val ringColor = MaterialTheme.colorScheme.surface
+    val color = dotColor()
     Box(
         Modifier
             .align(Alignment.TopStart)
@@ -231,7 +259,7 @@ private fun BoxScope.NotificationDot(visible: Boolean, iconSize: Dp, ring: Boole
                 scaleY = scale
             }
             .drawBehind {
-                if (ring) drawCircle(ringColor)
+                if (ring) drawCircle(Color.White)
                 drawCircle(color, radius = fill.toPx() / 2)
             },
     )

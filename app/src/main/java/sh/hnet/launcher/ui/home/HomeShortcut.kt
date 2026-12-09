@@ -127,10 +127,10 @@ fun HomeShortcut(item: ShortcutItem, source: DragSource, page: Int?, iconSize: D
             }
         }
         if (labelWidth != null) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(LABEL_GAP))
             Text(
                 item.label,
-                style = text.style(MaterialTheme.typography.bodySmall, density),
+                style = text.style(iconLabelStyle(), density),
                 maxLines = LocalLabelLines.current,
                 minLines = LocalLabelLines.current,
                 overflow = TextOverflow.Ellipsis,

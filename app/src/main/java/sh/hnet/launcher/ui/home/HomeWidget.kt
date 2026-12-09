@@ -66,7 +66,7 @@ import sh.hnet.launcher.widgets.Span
 import sh.hnet.launcher.widgets.Widgets
 
 /**
- * A widget on a page (SPEC §11.4): the provider's own view filling its cells less 6 dp, sized for the provider in dp.
+ * A widget on a page (SPEC §11.4): the provider's own view filling its cells, sized for the provider in dp.
  * Not shown while it is being added. When it can't show (its view failed, or its provider is gone while the app
  * stays) the launcher's frame instead: the app's icon and a line, a tap makes the view again. A long press and a move
  * drag it as any item (SPEC §7.2); taps and scrolls go to the widget itself.

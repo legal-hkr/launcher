@@ -168,12 +168,15 @@ class Preferences(private val context: Context) {
 
 /**
  * The grid and its icon size, one choice (owner, 9 Dec 2026: columns and rows set apart made some widgets render
- * badly, their cells too far from what they're made for): 4 × 5 with medium icons (56 dp) by default, 5 × 6 with small
- * ones (48 dp); the icons capped by the cell. The grid lives in the layout, so the choice is read from it.
+ * badly, their cells too far from what they're made for): 4 × 5 with medium icons by default, 5 × 6 with small ones;
+ * the icons capped by the cell. The grid lives in the layout, so the choice is read from it. Icons and labels as the
+ * system's launcher shows them (owner, 9 Dec 2026, measured on the Pixel launcher's screenshots at font scale 1; Launcher3's
+ * `4_by_5` 65 dp and `5_by_6` 56 dp icons, about 92 % of which is the visible shape): 60 dp icons with 12.4 sp labels,
+ * 52 dp with 11.5 sp.
  */
-enum class GridChoice(val columns: Int, val rows: Int, val iconDp: Int) {
-    MEDIUM(4, 5, 56),
-    SMALL(5, 6, 48),
+enum class GridChoice(val columns: Int, val rows: Int, val iconDp: Int, val labelSp: Float) {
+    MEDIUM(4, 5, 60, 12.4f),
+    SMALL(5, 6, 52, 11.5f),
     ;
 
     companion object {

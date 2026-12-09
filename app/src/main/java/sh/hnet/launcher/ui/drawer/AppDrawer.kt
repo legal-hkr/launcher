@@ -1,5 +1,8 @@
 package sh.hnet.launcher.ui.drawer
 
+import androidx.compose.material3.HorizontalDivider
+import sh.hnet.launcher.ui.home.LABEL_GAP
+import sh.hnet.launcher.ui.home.iconLabelStyle
 import sh.hnet.launcher.ui.components.LocalNotificationDots
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -127,8 +130,14 @@ import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.flow.first
 import sh.hnet.launcher.ui.components.EmptyState
 
-/** The drawer's grid cell height (SPEC §6.3: icon, 6 dp, label). */
-private val CELL_HEIGHT = 92.dp
+/**
+ * The drawer's row: icon, 8 dp, label, centered in 112 dp – the Pixel launcher's rows (owner, 9 Dec 2026: the drawer
+ * as roomy as the system's; SPEC §6.3 had 92 dp rows).
+ */
+private val CELL_HEIGHT = 112.dp
+
+/** The search field's side margin, which the line under Recently opened follows. */
+private val FIELD_MARGIN = 16.dp
 private val SIDE_MARGIN = 12.dp
 
 /** Shortcuts shown for a query: more would hide under the keyboard. */
@@ -321,8 +330,8 @@ fun AppDrawer(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val cellWidth = (maxWidth - SIDE_MARGIN * 2) / columns
         // A cell fits the icon, its gap and one line at any icon size and font scale
-        val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
-        val cellHeight = maxOf(CELL_HEIGHT, iconSize + 6.dp + lineHeight + 16.dp)
+        val lineHeight = with(LocalDensity.current) { iconLabelStyle().lineHeight.toDp() }
+        val cellHeight = maxOf(CELL_HEIGHT, iconSize + LABEL_GAP + lineHeight + 16.dp)
         val bottom = WindowInsets.ime.union(WindowInsets.navigationBars).asPaddingValues().calculateBottomPadding()
         val listPadding = PaddingValues(start = SIDE_MARGIN, end = SIDE_MARGIN, bottom = bottom + 16.dp)
         val imeVisible = WindowInsets.isImeVisible
@@ -346,7 +355,7 @@ fun AppDrawer(
                     risingHint = stringResource(R.string.hint_search),
                     rise = { drawer.progress },
                     modifier = Modifier
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = FIELD_MARGIN)
                         // Its place in the sheet (before its own shift), then the shift: it rises with the sheet from the
                         // home screen's field and becomes this one (SPEC §6.1, the owner, 9 Dec 2026)
                         .onGloballyPositioned(onFieldPlaced)
@@ -539,7 +548,7 @@ private fun AllApps(
         if (hasCard && state.firstVisibleItemIndex == 1 && state.firstVisibleItemScrollOffset == 0) state.requestScrollToItem(0)
     }
     // The card; Recently opened's header and row, then All apps' header (the owner, 9 Dec 2026: the two apart)
-    val firstApp = (if (card != null) 1 else 0) + (if (recent.isEmpty()) 0 else 3)
+    val firstApp = (if (card != null) 1 else 0) + (if (recent.isEmpty()) 0 else 2)
     val letters = remember(sections, firstApp) {
         sections.mapIndexedNotNull { i, letter -> if (i == 0 || sections[i - 1] != letter) LetterStart(letter, firstApp + i) else null }
     }
@@ -571,17 +580,11 @@ private fun AllApps(
                 }
             }
             if (recent.isNotEmpty()) {
-                item(key = "recent_header", span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        stringResource(R.string.label_recent),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.animateItem().padding(start = 28.dp - SIDE_MARGIN, top = 8.dp, bottom = 4.dp),
-                    )
-                }
-                // One row, exactly the grid's cells, so the list below starts on a row of its own
+                // Recently opened set apart by a line as wide as the search field, instead of the headers "Recently
+                // opened" and "All apps" (owner, 9 Dec 2026: a plate sat too close to the field)
                 item(key = "recent_row", span = { GridItemSpan(maxLineSpan) }) {
-                    Row(Modifier.animateItem()) {
+                    val title = stringResource(R.string.label_recent)
+                    Row(Modifier.animateItem().semantics { contentDescription = title }) {
                         recent.forEach { entry ->
                             // Keyed: after the row reorders, a cell never shows the previous app's icon
                             key(entry.key) {
@@ -590,13 +593,9 @@ private fun AllApps(
                         }
                     }
                 }
-                item(key = "all_header", span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        stringResource(R.string.label_all_apps),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.animateItem().padding(start = 28.dp - SIDE_MARGIN, top = 16.dp, bottom = 4.dp),
-                    )
+                item(key = "recent_line", span = { GridItemSpan(maxLineSpan) }) {
+                    // In the labels' color (owner, 9 Dec 2026), not the divider's own outlineVariant
+                    HorizontalDivider(Modifier.animateItem().padding(horizontal = FIELD_MARGIN - SIDE_MARGIN, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurface)
                 }
             }
             items(entries, key = { it.gridKey }) { entry ->
@@ -618,7 +617,7 @@ private fun AllApps(
 }
 
 /**
- * One app in the drawer or the results: icon, 6 dp, its label in one line (SPEC §6.3). [highlighted] grows the icon
+ * One app in the drawer or the results: icon, 8 dp, its label in one line (SPEC §6.3). [highlighted] grows the icon
  * to 115 % (fast scroller); [selected] marks the result Enter opens (`surfaceContainerHighest`, 20 dp corners).
  */
 @Composable
@@ -692,10 +691,10 @@ internal fun AppCell(
                 dot = LocalNotificationDots.current.has(entry),
             )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(LABEL_GAP))
         Text(
             entry.label,
-            style = MaterialTheme.typography.bodySmall,
+            style = iconLabelStyle(),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -770,10 +769,10 @@ private fun DrawerFolderCell(entry: DrawerEntry.Folder, iconSize: Dp, highlighte
                 dot = LocalNotificationDots.current.any(entry.previews),
             )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(LABEL_GAP))
         Text(
             entry.folder.name,
-            style = MaterialTheme.typography.bodySmall,
+            style = iconLabelStyle(),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

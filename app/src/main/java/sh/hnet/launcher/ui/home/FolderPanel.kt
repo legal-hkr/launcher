@@ -109,7 +109,7 @@ class FolderGeometry {
     }
 }
 
-/** The panel's grid (SPEC §8.3): 4 columns, cells as the drawer's, 4 rows in view and the rest scrolled. */
+/** The panel's grid (SPEC §8.3): 4 columns, cells fitting icon, gap and label (shorter than the drawer's rows), 4 rows in view and the rest scrolled. */
 private const val COLUMNS = 4
 private const val ROWS_IN_VIEW = 4
 private val MIN_CELL_HEIGHT = 92.dp
@@ -150,8 +150,8 @@ fun FolderPanel(
     // However the panel goes (Back, Home, an app opened from it), a typed name is kept (SPEC §8.4)
     DisposableEffect(folder.id) { onDispose { save() } }
     // A cell fits the icon, its gap and one line at any icon size and font scale
-    val lineHeight = with(density) { MaterialTheme.typography.bodySmall.lineHeight.toDp() }
-    val cellHeight = maxOf(MIN_CELL_HEIGHT, iconSize + 6.dp + lineHeight + 16.dp)
+    val lineHeight = with(density) { iconLabelStyle().lineHeight.toDp() }
+    val cellHeight = maxOf(MIN_CELL_HEIGHT, iconSize + LABEL_GAP + lineHeight + 16.dp)
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val scrim = MaterialTheme.colorScheme.scrim
     BoxWithConstraints(
@@ -370,10 +370,10 @@ private fun FolderCell(item: AppItem, entry: AppEntry, iconSize: Dp, cellWidth: 
                 .onGloballyPositioned { bounds = it.boundsInWindow() },
             dot = LocalNotificationDots.current.has(entry),
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(LABEL_GAP))
         Text(
             entry.label,
-            style = MaterialTheme.typography.bodySmall,
+            style = iconLabelStyle(),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
