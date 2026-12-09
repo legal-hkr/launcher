@@ -1,0 +1,25 @@
+Prywatny ekran główny na Androida. Układa aplikacje zainstalowane w telefonie, ich widżety i skróty, i pomaga je szybko znaleźć; wyszukiwanie w Internecie trafia do domyślnej przeglądarki. Sama aplikacja nie ma dostępu do Internetu. Bez konta, bez reklam, bez analityki: układ i ustawienia zostają w telefonie.
+
+Ekran główny:
+- Aplikacje, foldery, widżety i przypięte skróty na stronach oraz dok na maksymalnie sześć równo rozłożonych ikon
+- Przenoszenie wszystkiego po przytrzymaniu: ikony robią miejsce podczas przeciągania, strony przewracają się przy krawędzi ekranu, puste strony znikają same
+- Tryb edycji ze stronami obok siebie, tapetą i ustawieniami pod ręką
+- Foldery tworzone przez upuszczenie aplikacji na inną, nazwane według kategorii aplikacji, ze zmianą nazwy jednym dotknięciem
+- Widżety z listy z podglądami i wyszukiwaniem, dodawane dotknięciem albo przeciągane na wybrane miejsce, ze zmianą rozmiaru uchwytami
+- Aplikacje mogą poprosić o dodanie skrótu albo widżetu do ekranu głównego
+
+Szuflada aplikacji i wyszukiwanie:
+- Aplikacje od A do Ż z szybkim przewijaniem, ostatnio otwieranymi na górze i własnymi folderami
+- Jedno pole do wyszukiwania aplikacji, ich skrótów i stron w Internecie, przez DuckDuckGo albo wyszukiwarkę przeglądarki
+- Menu aplikacji ze skrótami do przeciągnięcia na ekran, widżetami aplikacji, informacjami, ukrywaniem i odinstalowaniem
+- Profile osobisty i służbowy obok siebie, ze wstrzymywaniem i wznawianiem
+
+Prywatność:
+- Ukrywanie ikon dowolnej aplikacji, także systemowej: aplikacja działa dalej, a w Ustawieniach jest do otwarcia albo ponownego pokazania
+- Gdy domyślną aplikacją do połączeń, SMS-ów albo przeglądania stron stanie się inna, karta w szufladzie proponuje ukrycie zastąpionej aplikacji systemowej
+
+Poza tym:
+- Siatka 4 × 5 ze średnimi ikonami albo 5 × 6 z małymi, etykiety w jednym albo dwóch wierszach albo bez nich, cztery kształty ikon
+- Wyszukiwanie przesunięciem w dół, przesuwanie tapety i nowe aplikacje na ekranie głównym, każde z osobna do włączenia albo wyłączenia
+- Polski i angielski, niezależnie od języka systemu
+- Wygląd Material 3 Expressive w kolorach telefonu i rozmyta tapeta za szufladą

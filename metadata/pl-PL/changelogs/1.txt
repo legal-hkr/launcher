@@ -1,0 +1,10 @@
+v0.1.0
+
+Pierwsza wersja:
+- Strony z aplikacjami, folderami, widżetami i skrótami oraz dok na sześć ikon
+- Przenoszenie wszystkiego po przytrzymaniu; foldery przez upuszczenie aplikacji na inną
+- Widżety z listy, ze zmianą rozmiaru uchwytami
+- Szuflada z szybkim przewijaniem, ostatnio otwieranymi aplikacjami i folderami
+- Wyszukiwanie aplikacji, skrótów i stron w Internecie
+- Profil służbowy, ukrywanie aplikacji
+- Bez dostępu do Internetu

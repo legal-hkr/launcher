@@ -1,4 +1,10 @@
 v0.1.0
 
-In development:
-- The app’s frame and the first settings pages
+First version:
+- Pages of apps, folders, widgets and shortcuts, and a dock of up to six icons
+- Touch and hold to move anything; folders by dropping an app onto another
+- Widgets from a picker, resized with handles
+- App drawer with a fast scroller, recent apps and folders
+- Search for apps, shortcuts and the web
+- Work profile, hidden apps
+- No Internet access

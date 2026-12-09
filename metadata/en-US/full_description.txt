@@ -1,0 +1,25 @@
+Launcher is a private home screen for Android. It lays out the apps you already have, their widgets and shortcuts, and helps find them quickly; web searches go to your default browser. It has no Internet access itself. No account, no ads, no analytics: the layout and the settings stay on the phone.
+
+Home screen:
+- Apps, folders, widgets and pinned shortcuts on pages, and a dock of up to six icons spread evenly
+- Touch and hold to move anything: icons make room as you drag, pages turn at the screen’s edge, empty pages disappear on their own
+- Edit mode with the pages side by side, the wallpaper and the settings at hand
+- Folders made by dropping one app onto another, named after the apps’ category, renamed with a tap
+- Widgets from a picker with previews and search, added with a tap or dragged to their place, resized with handles
+- Apps can ask to add a shortcut or a widget to the home screen
+
+App drawer and search:
+- Apps A–Z with a fast scroller, recently opened apps on top, and folders of its own
+- One field for apps, their shortcuts and the web, with DuckDuckGo or the browser’s own search engine
+- An app menu with shortcuts you can drag out, the app’s widgets, app info, hiding and uninstalling
+- Personal and Work profiles side by side, with Pause and Resume
+
+Privacy:
+- Hide any app’s icons, system apps included: the app keeps working and can be opened or shown again from Settings
+- When another app becomes the default for calls, SMS or the web, a card offers to hide the system app it replaced
+
+And also:
+- A 4 × 5 grid with medium icons or 5 × 6 with small ones, labels on one or two lines or none, four icon shapes
+- Swipe down to search, wallpaper scrolling and new apps on the home screen, each one optional
+- English and Polish, independent of the system language
+- Material 3 Expressive design with your phone’s colors, and the wallpaper blurred behind the drawer
