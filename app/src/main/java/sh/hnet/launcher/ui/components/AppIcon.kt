@@ -63,6 +63,8 @@ import sh.hnet.launcher.apps.AppEntry
 import sh.hnet.launcher.apps.Profile
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.icons.IconCache
+import sh.hnet.launcher.icons.LiveIcon
+import androidx.lifecycle.compose.LifecycleStartEffect
 
 /** The icon shape chosen in Settings › Icons, for every icon, folder and halo (SPEC §4.2); provided by each activity. */
 val LocalIconShape = staticCompositionLocalOf { IconShape.CIRCLE }
@@ -104,18 +106,22 @@ fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier, dot: Boole
     val sizePx = with(LocalDensity.current) { size.roundToPx() }
     val badge = remember(entry.user, sizePx) { if (entry.key.profile == Profile.MAIN) null else icons.profileBadge(entry.user, sizePx) }
     val themed = LocalThemedIcons.current
+    // A live icon (a clock's hands, a calendar's day) shows its picture of the moment; until it's known whether the
+    // icon is live, its plain icon (picture 0) stands, so other icons show at once as before
+    val live = produceState(icons.peekLive(entry), entry.key, entry.stamp) { value = icons.live(entry) }.value
+    val picture = live?.let { livePicture(it, icons) } ?: 0
     // Themed: the app's monochrome layer first, when it has one (null while being read: the colored icon isn't shown
     // first); the colored icon is read only when it's drawn
     val monochrome = if (themed) {
-        produceState(icons.peekMonochrome(entry, sizePx), entry.key, entry.stamp, sizePx) {
-            value = icons.loadMonochrome(entry, sizePx)
+        produceState(icons.peekMonochrome(entry, sizePx, picture), entry.key, entry.stamp, sizePx, picture) {
+            value = icons.loadMonochrome(entry, sizePx, picture)
         }.value
     } else {
         null
     }
     val bitmap = if (!themed || monochrome?.isPresent == false) {
-        produceState(icons.peek(entry, sizePx), entry.key, entry.stamp, sizePx) {
-            value = icons.load(entry, sizePx)
+        produceState(icons.peek(entry, sizePx, picture), entry.key, entry.stamp, sizePx, picture) {
+            value = icons.load(entry, sizePx, picture)
         }.value
     } else {
         null
@@ -157,6 +163,21 @@ fun AppIcon(entry: AppEntry, size: Dp, modifier: Modifier = Modifier, dot: Boole
         }
         NotificationDot(dot, size, ring = !(themed && monochrome?.isPresent == true))
     }
+}
+
+/**
+ * The picture a live icon shows now (`LiveIcon.picture`): the time is watched only while such an icon is on a started
+ * screen, and read only here, so the minute's tick recomposes the live icons alone.
+ */
+@Composable
+private fun livePicture(live: LiveIcon, icons: IconCache): Int {
+    if (live == LiveIcon.None) return 0
+    val time = icons.liveTime
+    LifecycleStartEffect(time) {
+        val watch = time.watch()
+        onStopOrDispose { watch.close() }
+    }
+    return live.picture(time)
 }
 
 /**

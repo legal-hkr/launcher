@@ -37,8 +37,11 @@ class IconShadow(val image: ImageBitmap, val padding: Int)
  * can morph. The shadow depends only on the shape and the size, so one bitmap serves every icon.
  */
 class IconCache(private val context: Context) {
-    /** [id] is an `AppKey` or a `ShortcutKey`; [stamp] changes when the icon may have. */
-    private data class Key(val id: Any, val stamp: Long, val sizePx: Int)
+    /**
+     * [id] is an `AppKey` or a `ShortcutKey`; [stamp] changes when the icon may have; [picture] is a live icon's
+     * picture (`LiveIcon.picture`: the minute a clock shows, the day a calendar shows), 0 for the plain icon.
+     */
+    private data class Key(val id: Any, val stamp: Long, val sizePx: Int, val picture: Int = 0)
 
     private val dispatcher = Dispatchers.Default.limitedParallelism(2)
     private val budget = context.getSystemService(ActivityManager::class.java).memoryClass * 1024 * 1024 / 8
@@ -52,29 +55,46 @@ class IconCache(private val context: Context) {
         override fun sizeOf(key: Key, value: Optional<ImageBitmap>) = value.map { it.width * it.height }.orElse(1)
     }
     private val badges = HashMap<Pair<UserHandle, Int>, Optional<ImageBitmap>>()
+    /** What each app declares as a live icon, by its key and stamp (an update may add or drop one). */
+    private val lives = LruCache<Pair<Any, Long>, LiveIcon>(512)
+
+    /** The time live icons show, shared by every icon. */
+    val liveTime by lazy { LiveTime(context) }
 
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val densityDpi get() = context.resources.displayMetrics.densityDpi
 
-    /** The icon if it is ready, for the first frame; otherwise null and [load] makes it. */
-    fun peek(entry: AppEntry, sizePx: Int): ImageBitmap? = icons.get(Key(entry.key, entry.stamp, sizePx))
+    /** Whether [entry]'s icon is live, when it is known already; otherwise null and [live] reads it. */
+    fun peekLive(entry: AppEntry): LiveIcon? = lives.get(entry.key to entry.stamp)
 
-    suspend fun load(entry: AppEntry, sizePx: Int): ImageBitmap? =
-        load(Key(entry.key, entry.stamp, sizePx)) { appIcon(entry) }
+    suspend fun live(entry: AppEntry): LiveIcon {
+        lives.get(entry.key to entry.stamp)?.let { return it }
+        return withContext(dispatcher) {
+            LiveIcon.of(context, entry).also { lives.put(entry.key to entry.stamp, it) }
+        }
+    }
+
+    /** The icon if it is ready, for the first frame; otherwise null and [load] makes it. */
+    fun peek(entry: AppEntry, sizePx: Int, picture: Int = 0): ImageBitmap? = icons.get(Key(entry.key, entry.stamp, sizePx, picture))
+
+    /** [picture] is [LiveIcon.picture] of the app's live icon, 0 for its plain icon. */
+    suspend fun load(entry: AppEntry, sizePx: Int, picture: Int = 0): ImageBitmap? =
+        load(Key(entry.key, entry.stamp, sizePx, picture)) { appIcon(entry, picture) }
 
     /**
      * The app's monochrome layer for its themed icon, when it is ready: null not yet asked, empty when the app has
      * none (its colored icon stays, as in Android).
      */
-    fun peekMonochrome(entry: AppEntry, sizePx: Int): Optional<ImageBitmap>? = monochromes.get(Key(entry.key, entry.stamp, sizePx))
+    fun peekMonochrome(entry: AppEntry, sizePx: Int, picture: Int = 0): Optional<ImageBitmap>? =
+        monochromes.get(Key(entry.key, entry.stamp, sizePx, picture))
 
     /** The monochrome layer's alpha at [sizePx]: tinted where it's drawn, so the theme's colors need no new bitmap. */
-    suspend fun loadMonochrome(entry: AppEntry, sizePx: Int): Optional<ImageBitmap> {
-        val key = Key(entry.key, entry.stamp, sizePx)
+    suspend fun loadMonochrome(entry: AppEntry, sizePx: Int, picture: Int = 0): Optional<ImageBitmap> {
+        val key = Key(entry.key, entry.stamp, sizePx, picture)
         monochromes.get(key)?.let { return it }
         return withContext(dispatcher) {
             // Not read now (its storage going out): nothing kept, asked again next time
-            val icon = appIcon(entry) ?: return@withContext Optional.empty()
+            val icon = appIcon(entry, picture) ?: return@withContext Optional.empty()
             val layer = (icon as? AdaptiveIconDrawable)?.monochrome
             val result = if (layer == null) {
                 Optional.empty()
@@ -83,7 +103,7 @@ class IconCache(private val context: Context) {
                 // As the other layers: a quarter larger than the icon on every side, its middle shown
                 val extra = (sizePx * AdaptiveIconDrawable.getExtraInsetFraction()).roundToInt()
                 layer.setBounds(-extra, -extra, sizePx + extra, sizePx + extra)
-                layer.draw(Canvas(bitmap))
+                LiveIcon.drawMonochrome(layer, lives.get(entry.key to entry.stamp) ?: LiveIcon.None, Canvas(bitmap))
                 Optional.of(bitmap.asImageBitmap())
             }
             monochromes.put(key, result)
@@ -93,10 +113,13 @@ class IconCache(private val context: Context) {
 
     /**
      * The app's icon, or none when it can't be read now: its package's storage going out (an SD card taken out) makes
-     * its resources fail mid-read, which must not take the launcher down.
+     * its resources fail mid-read, which must not take the launcher down. A live icon's [picture] when it has one
+     * ([live] read it before), else the plain icon.
      */
-    private fun appIcon(entry: AppEntry): Drawable? = try {
-        entry.info.getIcon(densityDpi)
+    private fun appIcon(entry: AppEntry, picture: Int = 0): Drawable? = try {
+        val live = lives.get(entry.key to entry.stamp)
+        val moving = if (picture == 0 || live == null) null else LiveIcon.drawable(context, entry, live, picture, densityDpi)
+        moving ?: entry.info.getIcon(densityDpi)
     } catch (_: RuntimeException) {
         null
     }
