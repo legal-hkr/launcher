@@ -1,0 +1,12 @@
+v0.2.1
+
+Nowości:
+- Żywe ikony: wskazówki zegara pokazują godzinę, a kalendarz dzisiejszą datę, w każdej aplikacji z taką ikoną, również tematyczną
+- Ikona Kalendarza tego samego autora pokazuje też miesiąc, w języku ekranu głównego
+
+Zmiany:
+- Zaktualizowane narzędzia do budowania
+
+Poprawki:
+- Po zmianie siatki widżety zachowują z grubsza swój rozmiar, zamiast się ucinać, i dają się powiększyć do pełnej wysokości
+- Przytrzymanie pustego miejsca działa wszędzie od razu po zmianie siatki

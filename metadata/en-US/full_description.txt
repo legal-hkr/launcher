@@ -7,6 +7,7 @@ Home screen:
 - Folders made by dropping one app onto another, named after the apps’ category, renamed with a tap
 - Widgets from a picker with previews and search, added with a tap or dragged to their place, resized with handles
 - Apps can ask to add a shortcut or a widget to the home screen
+- Live icons: a clock’s hands show the time and a calendar shows today’s date
 - Suspended, archived and paused work apps grayed out, a lock on apps under the system’s App lock, a progress ring around apps being installed
 
 App drawer and search:

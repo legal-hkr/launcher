@@ -1,0 +1,12 @@
+v0.2.1
+
+New:
+- Live icons: a clock’s hands show the time and a calendar shows today’s date, in every app that offers such an icon, also as themed icons
+- The icon of Calendar from the same developer also shows the month, in the launcher’s language
+
+Changes:
+- Updated build tools
+
+Fixes:
+- After a grid change, widgets keep roughly their size instead of being cut off, and can be resized to their full height
+- Touch and hold on empty space works everywhere right after a grid change

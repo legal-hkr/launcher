@@ -7,6 +7,7 @@ Ekran główny:
 - Foldery tworzone przez upuszczenie aplikacji na inną, nazwane według kategorii aplikacji, ze zmianą nazwy jednym dotknięciem
 - Widżety z listy z podglądami i wyszukiwaniem, dodawane dotknięciem albo przeciągane na wybrane miejsce, ze zmianą rozmiaru uchwytami
 - Aplikacje mogą poprosić o dodanie skrótu albo widżetu do ekranu głównego
+- Żywe ikony: wskazówki zegara pokazują godzinę, a kalendarz dzisiejszą datę
 - Szare ikony aplikacji wstrzymanych, zarchiwizowanych i służbowych przy wstrzymanym profilu, kłódka na aplikacjach pod systemową blokadą, pierścień postępu wokół instalowanych aplikacji
 
 Szuflada aplikacji i wyszukiwanie:

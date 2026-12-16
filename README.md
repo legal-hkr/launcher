@@ -2,7 +2,7 @@
 
 A private home screen for Android: pages of apps, folders and widgets, an app drawer with search, work profile support and hidden apps, with no Internet access.
 
-**Current version**: v0.2.0
+**Current version**: v0.2.1
 
 Source code and releases: [git.hnet.sh/hkr/launcher](https://git.hnet.sh/hkr/launcher)
 
@@ -25,6 +25,7 @@ Launcher replaces your phone’s home screen. It lays out the apps you already h
 - **Folders**: Drop an app onto another; folders get a name from the apps’ category, can be renamed and reordered, and their previews make room as an app joins
 - **Widgets**: A picker with previews and search; add with a tap or drag a preview to its place, resize with handles, reconfigure them, or remove them with Undo
 - **Requests from apps**: Apps can ask to add a shortcut or a widget to the home screen
+- **Live icons**: A clock’s hands show the time and a calendar shows today’s date, for any app that offers such an icon, themed icons too
 - **App states**: Suspended and archived apps grayed out (an archived app is restored with a tap), apps on a missing SD card faded, paused work apps grayed out, a lock on apps under the system’s App lock, and a progress ring around apps being installed
 
 ### App drawer and search
