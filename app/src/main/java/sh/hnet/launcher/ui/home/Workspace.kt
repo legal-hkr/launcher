@@ -358,7 +358,8 @@ private fun PageCells(
                     app.home.cells = HomeModel.Cells(size.width / density / grid.columns, size.height / density / grid.rows, grid.columns, grid.rows)
                 }
             }
-            .pointerInput(editing, page) {
+            // The grid too: after a grid change a page whose items kept their cells is equal to the old one
+            .pointerInput(editing, page, grid.columns, grid.rows) {
                 detectTapGestures(
                     // In edit mode a tap on the page does nothing (a tap beside it leaves edit mode)
                     onTap = {},

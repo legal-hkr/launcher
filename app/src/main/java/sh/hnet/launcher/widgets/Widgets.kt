@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -99,12 +100,15 @@ class Widgets(private val context: Context) {
     /**
      * How [info]'s widget at [span] may be resized in cells of [cellWidth] × [cellHeight] dp in a grid of [columns] ×
      * [rows] (SPEC §11.5): only in the provider's resize directions, from its minimum resize size (its minimum size
-     * when it gives none) to its maximum (the grid when none); never so as to exclude the size it has.
+     * when it gives none) to its maximum rounded up (the grid when none); never so as to exclude the size it has.
      */
     fun limits(info: AppWidgetProviderInfo, span: Span, cellWidth: Float, cellHeight: Float, columns: Int, rows: Int): ResizeLimits {
         val density = context.resources.displayMetrics.density
         fun cells(px: Int, cell: Float) = ceil((px / density + 2 * PADDING_DP) / cell).toInt()
-        fun most(px: Int, cell: Float, grid: Int) = if (px > 0) ((px / density + 2 * PADDING_DP) / cell).toInt().coerceIn(1, grid) else grid
+        // Rounded up, as Launcher3 (LauncherAppWidgetProviderInfo.initSpans): rounded down, a maximum under two cells
+        // allowed one, under the provider's own target (the Now playing widget's 150 dp in rows of 113 dp: one row,
+        // which it couldn't be resized out of after a grid change, owner, 16 Dec 2026)
+        fun most(px: Int, cell: Float, grid: Int) = if (px > 0) ceil((px / density + 2 * PADDING_DP) / cell).toInt().coerceIn(1, grid) else grid
         val horizontal = info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0
         val vertical = info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0
         // A minimum resize size above the minimum size has no effect (AppWidgetProviderInfo's documentation)
@@ -114,6 +118,33 @@ class Widgets(private val context: Context) {
         val maxH = if (vertical) most(info.maxResizeHeight, cellHeight, rows).coerceAtLeast(minH) else span.y
         return ResizeLimits(minOf(minW, span.x), minOf(minH, span.y), maxOf(maxW, span.x), maxOf(maxH, span.y), horizontal, vertical)
     }
+
+    /**
+     * [span] of [info]'s widget, in cells of [fromWidth] × [fromHeight] dp, carried into cells of [cellWidth] ×
+     * [cellHeight] dp in a grid of [columns] × [rows] (a grid change): in a direction it resizes, about the same size on
+     * screen, kept within its resize limits – never under its minimum, which smaller cells would otherwise cut; in a
+     * direction it doesn't, the span it would be added with.
+     */
+    fun carried(info: AppWidgetProviderInfo, span: Span, fromWidth: Float, fromHeight: Float, cellWidth: Float, cellHeight: Float, columns: Int, rows: Int): Span {
+        val limits = limits(info, Span(1, 1), cellWidth, cellHeight, columns, rows)
+        val added = span(info, cellWidth, cellHeight, columns, rows)
+        fun axis(resizes: Boolean, cells: Int, from: Float, to: Float, min: Int, max: Int, plain: Int) =
+            if (resizes) (cells * from / to).roundToInt().coerceIn(min, max) else plain
+        return Span(
+            axis(limits.horizontal, span.x, fromWidth, cellWidth, minW(info, cellWidth, columns), limits.maxW, added.x),
+            axis(limits.vertical, span.y, fromHeight, cellHeight, minH(info, cellHeight, rows), limits.maxH, added.y),
+        )
+    }
+
+    private fun minCells(minResizePx: Int, minPx: Int, cell: Float, grid: Int): Int {
+        val density = context.resources.displayMetrics.density
+        val px = minResizePx.takeIf { it > 0 }?.coerceAtMost(minPx) ?: minPx
+        return ceil((px / density + 2 * PADDING_DP) / cell).toInt().coerceIn(1, grid)
+    }
+
+    private fun minW(info: AppWidgetProviderInfo, cell: Float, columns: Int) = minCells(info.minResizeWidth, info.minWidth, cell, columns)
+
+    private fun minH(info: AppWidgetProviderInfo, cell: Float, rows: Int) = minCells(info.minResizeHeight, info.minHeight, cell, rows)
 
     /** The options telling a provider its size: [span] cells of [cellWidth] × [cellHeight] dp less the padding. */
     fun sizeOptions(span: Span, cellWidth: Float, cellHeight: Float): Bundle {

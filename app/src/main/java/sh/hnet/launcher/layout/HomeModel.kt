@@ -127,7 +127,18 @@ class HomeModel(
         if (grid.columns == columns && grid.rows == rows) return layout
         // Hidden apps' remembered cells mean nothing in the new grid (they are in the drawer; shortcuts go to free cells)
         val hidden = layout.hidden.map { app -> app.copy(taken = app.taken.map { if (it.page >= 0) it.copy(page = -1) else it }) }
-        return layout.copy(grids = layout.grids + (Layout.COMPACT to LayoutOps.resize(grid, columns, rows)), hidden = hidden)
+        // The pages' area in dp, as laid out (or estimated before the home screen was drawn), split into other cells: a
+        // widget keeps about its size on screen and at least its provider's minimum (left at its cells, a widget came out
+        // cut in the smaller cells of 5 × 6, owner, 16 Dec 2026)
+        val area = cells
+        val width = area.width * area.columns
+        val height = area.height * area.rows
+        val resizedGrid = LayoutOps.resize(grid, columns, rows) { placed ->
+            val info = (placed.item as? WidgetItem)?.appWidgetId?.let(widgets::info)
+            if (info == null) placed.spanX to placed.spanY
+            else widgets.carried(info, Span(placed.spanX, placed.spanY), width / grid.columns, height / grid.rows, width / columns, height / rows, columns, rows).let { it.x to it.y }
+        }
+        return layout.copy(grids = layout.grids + (Layout.COMPACT to resizedGrid), hidden = hidden)
     }
 
     /**

@@ -129,6 +129,18 @@ class LayoutOpsTest {
     }
 
     @Test
+    fun resizedWidgetsTakeTheirNewSpanFirst() {
+        // 4 × 5 to 5 × 6: the widget grows from 3 to 4 columns, keeps its place, and the icon beside it moves aside
+        val widget = WidgetItem(id++, 7, "pkg.clock/.Widget", Profile.MAIN)
+        val icon = item("news")
+        val grid = layout(4, 5, listOf(Placed(icon, 3, 0), Placed(widget, 0, 0, 3, 2))).grid()
+        val resized = LayoutOps.resize(grid, 5, 6) { if (it.item == widget) 4 to 2 else it.spanX to it.spanY }
+        val items = resized.pages.single().items
+        assertEquals(Placed(widget, 0, 0, 4, 2), items.first { it.item == widget })
+        assertEquals(4, items.first { it.item == icon }.x)
+    }
+
+    @Test
     fun startingLayout() {
         val start = LayoutOps.starting(4, 5, listOf(app("phone"), app("sms")), listOf(app("c"), app("g"), app("m"), app("k"), app("extra")))
         assertEquals(listOf(app("phone"), app("sms")), start.dock.map { (it as AppItem).app })

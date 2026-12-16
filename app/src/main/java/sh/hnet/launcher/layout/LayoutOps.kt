@@ -552,16 +552,19 @@ object LayoutOps {
 
     /**
      * The grid at [columns] × [rows] ([D1], LOGIKA §3.3): items stay where they fit; the others go to the nearest free
-     * place on their page, and when it has none to a new page right after it. Spans larger than the new grid shrink.
+     * place on their page, and when it has none to a new page right after it. [span] gives an item's span in the new
+     * grid (a widget keeps about its size on screen, so its cells change); spans larger than the new grid shrink.
+     * Items of more than one cell are placed first, so a widget that grew keeps its place and icons make room.
      */
-    fun resize(grid: Grid, columns: Int, rows: Int): Grid {
+    fun resize(grid: Grid, columns: Int, rows: Int, span: (Placed) -> Pair<Int, Int> = { it.spanX to it.spanY }): Grid {
         val out = mutableListOf<Page>()
         for (page in grid.pages) {
             var current = Grid(columns, rows, listOf(Page()))
             val moved = mutableListOf<Placed>()
-            for (placed in page.items) {
-                val w = minOf(placed.spanX, columns)
-                val h = minOf(placed.spanY, rows)
+            for (placed in page.items.sortedByDescending { it.spanX * it.spanY > 1 }) {
+                val (spanX, spanY) = span(placed)
+                val w = spanX.coerceIn(1, columns)
+                val h = spanY.coerceIn(1, rows)
                 val sized = placed.copy(spanX = w, spanY = h)
                 if (fits(occupancy(current, 0), placed.x, placed.y, w, h)) current = current.withItem(0, sized) else moved += sized
             }
