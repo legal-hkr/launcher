@@ -39,9 +39,14 @@ class IconShadow(val image: ImageBitmap, val padding: Int)
 class IconCache(private val context: Context) {
     /**
      * [id] is an `AppKey` or a `ShortcutKey`; [stamp] changes when the icon may have; [picture] is a live icon's
-     * picture (`LiveIcon.picture`: the minute a clock shows, the day a calendar shows), 0 for the plain icon.
+     * picture (`LiveIcon.picture`: the minute a clock shows, the date a calendar shows), 0 for the plain icon;
+     * [languages] the languages a live picture was read in (a calendar's month is the app's text), empty otherwise.
      */
-    private data class Key(val id: Any, val stamp: Long, val sizePx: Int, val picture: Int = 0)
+    private data class Key(val id: Any, val stamp: Long, val sizePx: Int, val picture: Int = 0, val languages: String = "")
+
+    /** An app icon's key; a live picture is told apart by the languages too, which don't change the entries' stamps. */
+    private fun key(entry: AppEntry, sizePx: Int, picture: Int) =
+        Key(entry.key, entry.stamp, sizePx, picture, if (picture == 0) "" else context.resources.configuration.locales.toLanguageTags())
 
     private val dispatcher = Dispatchers.Default.limitedParallelism(2)
     private val budget = context.getSystemService(ActivityManager::class.java).memoryClass * 1024 * 1024 / 8
@@ -75,22 +80,22 @@ class IconCache(private val context: Context) {
     }
 
     /** The icon if it is ready, for the first frame; otherwise null and [load] makes it. */
-    fun peek(entry: AppEntry, sizePx: Int, picture: Int = 0): ImageBitmap? = icons.get(Key(entry.key, entry.stamp, sizePx, picture))
+    fun peek(entry: AppEntry, sizePx: Int, picture: Int = 0): ImageBitmap? = icons.get(key(entry, sizePx, picture))
 
     /** [picture] is [LiveIcon.picture] of the app's live icon, 0 for its plain icon. */
     suspend fun load(entry: AppEntry, sizePx: Int, picture: Int = 0): ImageBitmap? =
-        load(Key(entry.key, entry.stamp, sizePx, picture)) { appIcon(entry, picture) }
+        load(key(entry, sizePx, picture)) { appIcon(entry, picture) }
 
     /**
      * The app's monochrome layer for its themed icon, when it is ready: null not yet asked, empty when the app has
      * none (its colored icon stays, as in Android).
      */
     fun peekMonochrome(entry: AppEntry, sizePx: Int, picture: Int = 0): Optional<ImageBitmap>? =
-        monochromes.get(Key(entry.key, entry.stamp, sizePx, picture))
+        monochromes.get(key(entry, sizePx, picture))
 
     /** The monochrome layer's alpha at [sizePx]: tinted where it's drawn, so the theme's colors need no new bitmap. */
     suspend fun loadMonochrome(entry: AppEntry, sizePx: Int, picture: Int = 0): Optional<ImageBitmap> {
-        val key = Key(entry.key, entry.stamp, sizePx, picture)
+        val key = key(entry, sizePx, picture)
         monochromes.get(key)?.let { return it }
         return withContext(dispatcher) {
             // Not read now (its storage going out): nothing kept, asked again next time
