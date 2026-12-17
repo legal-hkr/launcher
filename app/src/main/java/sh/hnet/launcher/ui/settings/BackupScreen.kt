@@ -89,6 +89,7 @@ fun rememberRestoreAction(snackbars: SnackbarHostState, messageScope: CoroutineS
     val newer = stringResource(R.string.error_backup_newer)
     val unreadable = stringResource(R.string.error_backup_unreadable)
     val restored = stringResource(R.string.msg_restored)
+    val restoreFailed = stringResource(R.string.error_restore)
     val show = stringResource(R.string.button_show)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -114,7 +115,13 @@ fun rememberRestoreAction(snackbars: SnackbarHostState, messageScope: CoroutineS
             onConfirm = {
                 pending = null
                 messageScope.launch {
-                    app.backup.restore(backup)
+                    try {
+                        app.backup.restore(backup)
+                    } catch (e: java.io.IOException) {
+                        // The settings couldn't be written (a full disk): nothing to go on with
+                        messageScope.reportFailure(snackbars, restoreFailed, e.javaClass.simpleName + (e.message?.let { ": $it" } ?: ""), show) { errorShown = it }
+                        return@launch
+                    }
                     onRestored()
                     snackbars.currentSnackbarData?.dismiss()
                     snackbars.showSnackbar(restored, duration = SnackbarDuration.Short)

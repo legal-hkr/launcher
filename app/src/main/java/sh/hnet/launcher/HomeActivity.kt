@@ -21,6 +21,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
+
 import sh.hnet.launcher.ui.welcome.wizardAt
 import sh.hnet.launcher.ui.welcome.WizardStep
 import sh.hnet.launcher.ui.welcome.WizardScreen
@@ -111,14 +112,19 @@ class HomeActivity : ComponentActivity() {
                 val fresh by app.home.fresh.collectAsStateWithLifecycle()
                 val wizardNow = wizard
                 LaunchedEffect(wizardNow, fresh) {
-                    if (wizardNow != "") return@LaunchedEffect
-                    when (fresh) {
-                        false -> app.preferences.setWizard(WIZARD_DONE)
-                        true -> app.wizardAt(if (HomeRole.isHeld(this@HomeActivity) && app.notifications.access.value) WizardStep.BACKUP else WizardStep.ACCESS)
-                        null -> Unit
+                    val first = if (HomeRole.isHeld(this@HomeActivity) && app.notifications.access.value) WizardStep.BACKUP else WizardStep.ACCESS
+                    when {
+                        wizardNow == WIZARD_PENDING -> app.wizardAt(first)
+                        wizardNow != "" -> Unit
+                        fresh == false -> app.preferences.setWizard(WIZARD_DONE)
+                        fresh == true -> app.wizardAt(first)
                     }
                 }
                 val step = wizardNow?.let { name -> WizardStep.entries.firstOrNull { it.name == name } }
+                // A step this version doesn't know (a downgrade): the wizard counts as done, the home screen shows
+                LaunchedEffect(wizardNow, step) {
+                    if (wizardNow != null && wizardNow != "" && wizardNow != WIZARD_DONE && wizardNow != WIZARD_PENDING && step == null) app.preferences.setWizard(WIZARD_DONE)
+                }
                 val dark = isSystemInDarkTheme()
                 LaunchedEffect(step != null, dark) { setLightBars(step != null && !dark) }
                 if (current != null && home != null && drawer != null && step != null) {

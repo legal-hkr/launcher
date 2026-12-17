@@ -275,7 +275,7 @@ private fun LayoutStep(step: String, onNext: () -> Unit) {
                 val (cellWidth, cellHeight) = app.home.cells
                 context.startActivity(WidgetSetupActivity.intent(context, itemId, appWidgetId, clock, app.widgets.sizeOptions(span, cellWidth, cellHeight)))
             }
-            busy = false
+            // The page is leaving: no second tap meanwhile (it would start a second Clock widget)
             onNext()
         }
     }

@@ -50,7 +50,10 @@ class SettingsActivity : ComponentActivity() {
 
         /** The settings, opened on [page] ([PAGE_HIDDEN], [PAGE_PRIVATE_SPACE]) or on their root. */
         fun intent(context: Context, page: String? = null): Intent =
-            Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply { page?.let { putExtra(EXTRA_PAGE, it) } }
+            Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply {
+                // On that page even when the settings are open elsewhere (they are singleTop: the page is read at creation)
+                page?.let { putExtra(EXTRA_PAGE, it).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK) }
+            }
     }
 
     override fun onStop() {

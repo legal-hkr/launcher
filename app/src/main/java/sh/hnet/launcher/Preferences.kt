@@ -20,6 +20,9 @@ private val Context.settings by preferencesDataStore("settings", corruptionHandl
 /** [Preferences.wizard] once the wizard ended. */
 const val WIZARD_DONE = "done"
 
+/** [Preferences.wizard] on a new install before the wizard came up: its first step is chosen then. */
+const val WIZARD_PENDING = "pending"
+
 /** Choices the user made in the UI that outlive the process (app-private, not backed up by the system). Every stage adds its settings here. */
 class Preferences(private val context: Context) {
     /** Where "Search" in the search sheet sends the text (owner, 8 Dec 2026): DuckDuckGo unless the browser's own engine is chosen. */

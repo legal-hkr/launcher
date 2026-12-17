@@ -1502,7 +1502,9 @@ fun HomeScreen(
                         privateSpace = privateSpace?.let { space ->
                             val dots = LocalNotificationDots.current
                             val dot = space.state == PrivateState.UNLOCKED && dots.any(appList.of(Profile.PRIVATE))
-                            PrivateSpaceTile(space.state, dot, onTap = tapPrivateSpace)
+                            // The same tile while nothing of it changes: the drawer can skip recomposing for it
+                            val tapNow by rememberUpdatedState(tapPrivateSpace)
+                            remember(space.state, dot) { PrivateSpaceTile(space.state, dot, onTap = { tapNow(it) }) }
                         },
                         // Its entry hidden in the system's settings: no tile in the list while it is locked, as
                         // Launcher3 (`PrivateProfileManager.isPrivateSpaceHidden`; the system's switch says it hides at

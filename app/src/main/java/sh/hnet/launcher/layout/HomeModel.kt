@@ -2,6 +2,7 @@ package sh.hnet.launcher.layout
 
 import sh.hnet.launcher.ui.home.PAGE_PADDING
 import sh.hnet.launcher.GridChoice
+import sh.hnet.launcher.WIZARD_PENDING
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import java.io.File
@@ -76,7 +77,12 @@ class HomeModel(
             val layout = when (read) {
                 // What waited for its app after a restore and came meanwhile goes to its place
                 is LayoutRead.Found -> Restore.settle(dropMissing(withGridChoice(read.layout)), activitiesIn(list))
-                LayoutRead.Missing -> starting(list.of(Profile.MAIN))
+                LayoutRead.Missing -> {
+                    // A new install: the wizard is due (LOGIKA §20.2), kept before the starting layout is written, so a
+                    // process that ends before Home is pressed (Settings opened from the app info) doesn't lose it
+                    if (preferences.wizard.first() == null) preferences.setWizard(WIZARD_PENDING)
+                    starting(list.of(Profile.MAIN))
+                }
                 is LayoutRead.Broken -> {
                     // A file that couldn't be put aside is never written over
                     if (!read.keptAside) store.readOnly = true
@@ -104,6 +110,16 @@ class HomeModel(
             }
             refreshPinned()
             scope.launch(Dispatchers.Main) { apps.shortcutsChanged.collect { refreshPinned() } }
+            // What a restore keeps waiting comes with any change of the apps, not only an install: a profile resumed or
+            // set up, an app enabled or back from the archive
+            scope.launch(Dispatchers.Main) {
+                apps.apps.collect { list ->
+                    val current = _layout.value ?: return@collect
+                    if (current.waiting.isEmpty() || !list.loaded) return@collect
+                    val settled = Restore.settle(current, activitiesIn(list))
+                    if (settled != current) set(settled)
+                }
+            }
             for (event in events) {
                 try {
                     onPackage(event)
@@ -134,6 +150,8 @@ class HomeModel(
         if (grid.columns == columns && grid.rows == rows) return layout
         // Hidden apps' remembered cells mean nothing in the new grid (they are in the drawer; shortcuts go to free cells)
         val hidden = layout.hidden.map { app -> app.copy(taken = app.taken.map { if (it.page >= 0) it.copy(page = -1) else it }) }
+        // So do the cells a restore's waiting items keep (-1: the first free cell when they come)
+        val waiting = layout.waiting.map { if (it.size == Layout.COMPACT && it.page >= 0) it.copy(page = -1) else it }
         // The pages' area in dp, as laid out (or estimated before the home screen was drawn), split into other cells: a
         // widget keeps about its size on screen and at least its provider's minimum (left at its cells, a widget came out
         // cut in the smaller cells of 5 × 6, owner, 16 Dec 2026)
@@ -145,7 +163,7 @@ class HomeModel(
             if (info == null) placed.spanX to placed.spanY
             else widgets.carried(info, Span(placed.spanX, placed.spanY), width / grid.columns, height / grid.rows, width / columns, height / rows, columns, rows).let { it.x to it.y }
         }
-        return layout.copy(grids = layout.grids + (Layout.COMPACT to resizedGrid), hidden = hidden)
+        return layout.copy(grids = layout.grids + (Layout.COMPACT to resizedGrid), hidden = hidden, waiting = waiting)
     }
 
     /**
@@ -179,6 +197,10 @@ class HomeModel(
     fun restore(restoredLayout: Layout) {
         val current = _layout.value ?: return
         val restored = Restore.restored(restoredLayout, activitiesIn(apps.apps.value))
+        // Undo offered for the old layout means nothing in this one (its ids may be taken here)
+        removalMarks.clear()
+        pageDrops.clear()
+        hideChanges.clear()
         set(withGridChoice(restored))
         LayoutOps.widgets(current).mapNotNull { it.appWidgetId }.forEach(widgets::delete)
         scope.launch(Dispatchers.Main) { refreshPinned() }
@@ -235,8 +257,12 @@ class HomeModel(
         val appWidgetId = widgets.allocate()
         set(LayoutOps.addingPlaceholder(proposed, widget.id, appWidgetId).let { LayoutOps.mapWidget(it, widget.id) { w -> w.copy(fromPlaceholder = false) } })
         val placed = LayoutOps.placed(proposed, widget.id) ?: return null
+        startingClock = widget.id to placed.spanY
         return Triple(widget.id, appWidgetId, Span(placed.spanX, placed.spanY))
     }
+
+    /** The wizard's Clock widget being added and its rows: refused, the first row moves up into its place. */
+    private var startingClock: Pair<Long, Int>? = null
 
     /**
      * The restored widget [itemId] being added (SPEC §11.4 Add): its new id, or null when it isn't a placeholder (any
@@ -530,10 +556,12 @@ class HomeModel(
             // After a process death the adding may end before the layout is read again
             val current = layout.filterNotNull().first()
             pendingAdds -= itemId
+            val wasClock = startingClock?.first == itemId
             val there = LayoutOps.placed(current, itemId)?.item is WidgetItem
             val fromPlaceholder = (LayoutOps.placed(current, itemId)?.item as? WidgetItem)?.fromPlaceholder == true
             if (outcome == WidgetOutcome.ADDED && there) {
                 set(LayoutOps.widgetReady(current, itemId))
+                if (wasClock) startingClock = null
                 preferences.setWidgetBound()
                 return@launch
             }
@@ -543,7 +571,11 @@ class HomeModel(
                 // A restored widget's Add refused: the placeholder again, for another try
                 set(LayoutOps.backToPlaceholder(current, itemId))
             } else if (there) {
-                set(LayoutOps.remove(current, itemId).first)
+                val removed = LayoutOps.remove(current, itemId).first
+                // The wizard's Clock refused: its row moves up, leaving no gap at the top of the first page
+                val clock = startingClock?.takeIf { it.first == itemId }
+                set(if (clock != null) LayoutOps.shiftUp(removed, 0, clock.second) else removed)
+                if (wasClock) startingClock = null
                 // As after any removal: hidden apps' pages and Undo follow the pages that go
                 dropEmptyPages()
             }
@@ -612,9 +644,9 @@ class HomeModel(
             return null
         }
         // A widget whose app went meanwhile would only show its failed frame: it goes for good, its id too
-        if (item is WidgetItem && item.appWidgetId?.let(widgets::info) == null) {
+        if (item is WidgetItem && item.appWidgetId != null && widgets.info(item.appWidgetId) == null) {
             removalMarks.remove(removed)
-            item.appWidgetId?.let(widgets::delete)
+            widgets.delete(item.appWidgetId)
             return null
         }
         // A folder whose apps were uninstalled meanwhile comes back without them (dissolved when one is left); nothing of
@@ -837,6 +869,8 @@ class HomeModel(
                         if (settled != current) set(settled)
                     }
                 }
+                // Still waited for by a restored folder (fewer than two of its apps here): it comes with the folder
+                if (_layout.value?.waiting?.any { it.waitsFor(event.packageName, event.profile) } == true) return
                 // New apps on the home screen (SPEC §4.1): personal and work, never Private Space; only icons not there yet
                 if (event.profile == Profile.PRIVATE || !preferences.newAppsOnHome.first()) return
                 // Read after the suspension: a change made meanwhile is kept
@@ -856,7 +890,13 @@ class HomeModel(
 
     /** Launcher activities of a package in a profile, null when it has none here: what a restore waits for. */
     private fun activitiesIn(list: AppList): (String, Profile) -> List<AppKey>? = { packageName, profile ->
-        list.of(profile).filter { it.key.packageName == packageName }.map { it.key }.takeIf { it.isNotEmpty() }
+        val keys = list.of(profile).filter { it.key.packageName == packageName }.map { it.key }
+        when {
+            keys.isNotEmpty() -> keys
+            // A paused or not yet known profile lists nothing: its items stay as they are (empty: present, none listed)
+            profile in list.paused || profile in apps.guessed -> emptyList()
+            else -> null
+        }
     }
 
     private fun WaitingItem.waitsFor(packageName: String, profile: Profile): Boolean {

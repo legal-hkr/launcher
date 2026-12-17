@@ -142,6 +142,16 @@ object LayoutOps {
     fun addingPlaceholder(layout: Layout, id: Long, appWidgetId: Int, size: String = Layout.COMPACT): Layout =
         mapTopLevel(layout, size) { if (it is WidgetItem && it.id == id) it.copy(appWidgetId = appWidgetId, ready = false, fromPlaceholder = true) else it }
 
+    /** On [page], every item [rows] rows higher where the cells above are free (the wizard's refused Clock widget). */
+    fun shiftUp(layout: Layout, page: Int, rows: Int, size: String = Layout.COMPACT): Layout {
+        val grid = grid(layout, size) ?: return layout
+        val items = grid.pages.getOrNull(page)?.items ?: return layout
+        if (items.any { it.y < rows }) return layout
+        val pages = grid.pages.toMutableList()
+        pages[page] = pages[page].copy(items = items.map { it.copy(y = it.y - rows) })
+        return withGrid(layout, size, grid.copy(pages = pages))
+    }
+
     /** Widget [id] changed by [change]. */
     fun mapWidget(layout: Layout, id: Long, size: String = Layout.COMPACT, change: (WidgetItem) -> WidgetItem): Layout =
         mapTopLevel(layout, size) { if (it is WidgetItem && it.id == id) change(it) else it }
@@ -399,8 +409,11 @@ object LayoutOps {
     }
 
     /** Hidden apps' remembered pages after only the pages [kept] (old indices, in order) stayed: a page gone, no place. */
-    private fun Layout.hiddenPagesAfter(kept: List<Int>): Layout =
-        if (hidden.isEmpty()) this else copy(hidden = hidden.map { app -> app.copy(taken = app.taken.map { if (it.page < 0) it else it.copy(page = kept.indexOf(it.page)) }) })
+    private fun Layout.hiddenPagesAfter(kept: List<Int>): Layout {
+        val moved = if (hidden.isEmpty()) this else copy(hidden = hidden.map { app -> app.copy(taken = app.taken.map { if (it.page < 0) it else it.copy(page = kept.indexOf(it.page)) }) })
+        // A restore's waiting items too: a page gone leaves them no place (-1: the first free cell)
+        return if (waiting.isEmpty()) moved else moved.copy(waiting = waiting.map { if (it.page < 0 || it.size != Layout.COMPACT) it else it.copy(page = kept.indexOf(it.page)) })
+    }
 
     /** Where hiding took an app icon out of the dock (its index in [TakenItem.x]). */
     const val TAKEN_FROM_DOCK = -2
@@ -554,7 +567,8 @@ object LayoutOps {
         val at = index.coerceIn(0, grid.pages.size)
         val pages = grid.pages.toMutableList().apply { add(at, Page()) }
         val hidden = layout.hidden.map { app -> app.copy(taken = app.taken.map { if (it.page >= at) it.copy(page = it.page + 1) else it }) }
-        return withGrid(layout, size, grid.copy(pages = pages)).copy(hidden = hidden)
+        val waiting = layout.waiting.map { if (it.size == size && it.page >= at) it.copy(page = it.page + 1) else it }
+        return withGrid(layout, size, grid.copy(pages = pages)).copy(hidden = hidden, waiting = waiting)
     }
 
     fun dropEmptyPages(grid: Grid): Grid {

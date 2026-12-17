@@ -90,4 +90,36 @@ class RestoreTest {
         val settled = Restore.settle(restored, renamed)
         assertEquals("a/.New", (page(settled).single().item as AppItem).app.component)
     }
+
+    @Test
+    fun anInstalledAppWithAnotherActivityNameIsKeptAtOnce() {
+        val renamed: (String, Profile) -> List<AppKey>? = { pkg, profile -> if (pkg == "a") listOf(AppKey("a/.New", profile)) else null }
+        val restored = Restore.restored(layout(Placed(app(1, "a"), 2, 2)), renamed)
+        val placed = page(restored).single()
+        assertEquals("a/.New", (placed.item as AppItem).app.component)
+        assertEquals(2 to 2, placed.x to placed.y)
+        assertTrue(restored.waiting.isEmpty())
+    }
+
+    @Test
+    fun anAppHiddenMeanwhileDoesNotComeBackWithItsFolder() {
+        val folder = FolderItem(5, "Gry", listOf(app(6, "a"), app(7, "b"), app(8, "c")))
+        val restored = Restore.restored(layout(Placed(folder, 1, 1)), installed("a"))
+        val hidden = LayoutOps.hide(restored, "a/.Main".substringBefore('/'), Profile.MAIN)
+        val back = page(Restore.settle(hidden, installed("a", "b", "c"))).single().item as FolderItem
+        assertEquals(listOf(7L, 8L), back.items.map { it.id })
+    }
+
+    @Test
+    fun aPausedProfileKeepsItsItemsInPlace() {
+        val paused: (String, Profile) -> List<AppKey>? = { pkg, profile -> if (profile == Profile.WORK) emptyList() else if (pkg == "a") listOf(AppKey("a/.Main", profile)) else null }
+        val restored = Restore.restored(layout(Placed(app(1, "w", Profile.WORK), 0, 0)), paused)
+        assertEquals(listOf(1L), page(restored).map { it.item.id })
+    }
+
+    @Test
+    fun theRefusedClocksRowMovesUp() {
+        val shifted = LayoutOps.shiftUp(layout(Placed(app(1, "a"), 0, 2), Placed(app(2, "b"), 1, 2)), 0, 2)
+        assertEquals(listOf(0, 0), page(shifted).map { it.y })
+    }
 }

@@ -45,6 +45,12 @@ object Restore {
 
     /** Every item of an app that isn't installed moved to [Layout.waiting], with its place; a folder with fewer than two apps there waits whole. */
     fun park(layout: Layout, activities: (String, Profile) -> List<AppKey>?): Layout {
+        // An installed app whose launcher activity has another name here (another version, an alias) points at its first
+        val retargeted = retargeted(layout, activities)
+        return parkResolved(retargeted, activities)
+    }
+
+    private fun parkResolved(layout: Layout, activities: (String, Profile) -> List<AppKey>?): Layout {
         fun Item.missing(): Boolean = when (this) {
             is AppItem -> activities(app.packageName, app.profile) == null
             is ShortcutItem -> activities(shortcut.packageName, shortcut.profile) == null
@@ -91,17 +97,38 @@ object Restore {
         return layout.copy(grids = grids, dock = dock, drawerFolders = drawer, waiting = waiting)
     }
 
+    /** Every app icon whose activity isn't listed here, with its app installed, pointed at the app's first activity. */
+    private fun retargeted(layout: Layout, activities: (String, Profile) -> List<AppKey>?): Layout {
+        fun Item.fixed(): Item = when (this) {
+            is AppItem -> activities(app.packageName, app.profile)?.let { keys -> if (app in keys || keys.isEmpty()) this else copy(app = keys.first()) } ?: this
+            is FolderItem -> copy(items = items.map { it.fixed() })
+            else -> this
+        }
+        return layout.copy(
+            grids = layout.grids.mapValues { (_, grid) -> grid.copy(pages = grid.pages.map { page -> page.copy(items = page.items.map { it.copy(item = it.item.fixed()) }) }) },
+            dock = layout.dock.map { it.fixed() },
+            drawerFolders = layout.drawerFolders.mapValues { (_, folders) -> folders.map { it.fixed() as FolderItem } },
+        )
+    }
+
     /** What waits and whose apps are installed now put back: in its place when it is free, else in the first free cell. */
     fun settle(layout: Layout, activities: (String, Profile) -> List<AppKey>?): Layout {
         if (layout.waiting.isEmpty()) return layout
         var out = layout.copy(waiting = emptyList())
+        // An app hidden meanwhile stays hidden: nothing of it comes back, not even inside a folder
+        fun Item.hidden(): Boolean = when (this) {
+            is AppItem -> LayoutOps.isHidden(layout, app.packageName, app.profile)
+            is ShortcutItem -> LayoutOps.isHidden(layout, shortcut.packageName, shortcut.profile)
+            else -> false
+        }
         val still = mutableListOf<WaitingItem>()
 
         /** [item] pointing at an activity its app has, or null when the app has none (or isn't there). */
         fun resolved(item: Item): Item? = when (item) {
             is AppItem -> activities(item.app.packageName, item.app.profile)?.let { keys ->
                 when {
-                    item.app in keys -> item
+                    // A paused profile lists none: the icon stays as it was
+                    item.app in keys || keys.isEmpty() -> item
                     // Another version on this phone, its launcher activity renamed: the app's first one
                     else -> keys.firstOrNull()?.let { item.copy(app = it) }
                 }
@@ -111,7 +138,8 @@ object Restore {
         }
 
         for (waiting in layout.waiting) {
-            val item = waiting.item
+            if (waiting.item.hidden()) continue
+            val item = (waiting.item as? FolderItem)?.let { folder -> folder.copy(items = folder.items.filterNot { it.hidden() }) } ?: waiting.item
             if (item is FolderItem) {
                 val present = item.items.mapNotNull(::resolved)
                 if (present.size < 2) {

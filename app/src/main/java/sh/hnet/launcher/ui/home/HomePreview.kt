@@ -84,6 +84,8 @@ fun HomePreview(layout: Layout?, modifier: Modifier = Modifier, height: Dp = PRE
     val screenHeight = with(density) { window.height.toDp() }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // Not measured yet (the first frame): nothing rather than a square scaled up
+    if (window.width <= 0 || window.height <= 0) return
     val grid = layout?.let { LayoutOps.grid(it) }
     val choice = grid?.let { GridChoice.of(it.columns, it.rows) } ?: GridChoice.MEDIUM
     val columns = grid?.columns ?: choice.columns

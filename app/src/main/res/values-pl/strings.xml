@@ -279,4 +279,5 @@
     <string name="desc_hiding_private">Dwa sposoby, aby schować aplikacje.</string>
     <string name="desc_hidden_info">Przytrzymaj ikonę i wybierz „Ukryj”. Aplikacja działa dalej; lista jest w Ustawieniach.</string>
     <string name="desc_private_info">Osobny profil z własnymi aplikacjami, blokowany przez system. Konfiguracja w Ustawieniach.</string>
+    <string name="error_restore">Nie udało się przywrócić kopii.</string>
 </resources>

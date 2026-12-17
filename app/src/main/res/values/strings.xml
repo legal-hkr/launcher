@@ -280,4 +280,5 @@
     <string name="desc_hiding_private">Two ways to keep apps out of sight.</string>
     <string name="desc_hidden_info">Touch and hold an icon and choose “Hide”. The app keeps working; the list is in Settings.</string>
     <string name="desc_private_info">A separate profile with its own apps, locked by the system. Set it up in Settings.</string>
+    <string name="error_restore">Couldn’t restore the backup.</string>
 </resources>
