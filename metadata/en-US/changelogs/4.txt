@@ -1,0 +1,12 @@
+v0.3.0
+
+New:
+- Private space: a tile in the app drawer that unlocks it, a panel with its apps, Install and Lock; search finds it even when hidden
+- Install in private space from an app’s menu
+- Backup and restore of the layout and settings in one file
+- A first-run wizard
+- A live preview in Settings › Home screen and › Icons
+- German, Spanish, French, Japanese and Chinese
+
+Changes:
+- Updated libraries

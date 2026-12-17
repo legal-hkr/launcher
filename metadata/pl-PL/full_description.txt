@@ -19,10 +19,13 @@ Szuflada aplikacji i wyszukiwanie:
 Prywatność:
 - Ukrywanie ikon dowolnej aplikacji, także systemowej: aplikacja działa dalej, a w Ustawieniach jest do otwarcia albo ponownego pokazania
 - Gdy domyślną aplikacją do połączeń, SMS-ów albo przeglądania stron stanie się inna, karta w szufladzie proponuje ukrycie zastąpionej aplikacji systemowej
+- Przestrzeń prywatna: osobny profil systemu z własnymi aplikacjami, za kafelkiem w szufladzie, który ją odblokowuje; wyszukiwanie znajduje ją także, gdy jest ukryta, a z menu aplikacji można zainstalować w niej dowolną aplikację
 
 Poza tym:
 - Siatka 4 × 5 ze średnimi ikonami albo 5 × 6 z małymi, etykiety w jednym albo dwóch wierszach albo bez nich, cztery kształty ikon
 - Ikony tematyczne w kolorach telefonu, tylko na ekranie głównym albo także w szufladzie, oraz kropki powiadomień
 - Wyszukiwanie przesunięciem w dół, przesuwanie tapety i nowe aplikacje na ekranie głównym, każde z osobna do włączenia albo wyłączenia
-- Polski i angielski, niezależnie od języka systemu
+- Kopia zapasowa układu i ustawień w jednym pliku; aplikacje jeszcze niezainstalowane zajmą swoje miejsca po instalacji
+- Kreator pierwszego uruchomienia i podgląd ekranu głównego na żywo przy zmianie wyglądu
+- Polski, angielski, niemiecki, hiszpański, francuski, japoński i chiński, niezależnie od języka systemu
 - Wygląd Material 3 Expressive w kolorach telefonu i rozmyta tapeta za szufladą

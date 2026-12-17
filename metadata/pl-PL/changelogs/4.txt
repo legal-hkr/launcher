@@ -1,0 +1,12 @@
+v0.3.0
+
+Nowości:
+- Przestrzeń prywatna: kafelek w szufladzie, który ją odblokowuje, panel z jej aplikacjami, instalowanie i blokowanie; wyszukiwanie znajduje ją także, gdy jest ukryta
+- Instalowanie w przestrzeni prywatnej z menu aplikacji
+- Kopia zapasowa układu i ustawień w jednym pliku
+- Kreator pierwszego uruchomienia
+- Podgląd na żywo w Ustawieniach › Ekran główny i › Ikony
+- Niemiecki, hiszpański, francuski, japoński i chiński
+
+Zmiany:
+- Zaktualizowane biblioteki

@@ -1,8 +1,8 @@
 # <img src="metadata/en-US/icon.png" width="42"/> Launcher
 
-A private home screen for Android: pages of apps, folders and widgets, an app drawer with search, work profile support and hidden apps, with no Internet access.
+A private home screen for Android: pages of apps, folders and widgets, an app drawer with search, work profile and private space support, hidden apps and backups, with no Internet access.
 
-**Current version**: v0.2.1
+**Current version**: v0.3.0
 
 Source code and releases: [git.hnet.sh/hkr/launcher](https://git.hnet.sh/hkr/launcher)
 
@@ -39,18 +39,23 @@ Launcher replaces your phone’s home screen. It lays out the apps you already h
 
 - **Hidden apps**: Hide any app’s icons, system apps included; the app keeps working and can be opened or shown again from Settings
 - **Default apps**: When another app becomes the default for calls, SMS or the web, a card in the drawer offers to hide the system app it replaced
+- **Private space**: The system’s separate profile with its own apps, behind a tile in the drawer that unlocks it and opens a panel with its apps, Install and Lock; search finds it even when its entry is hidden, and an app’s menu can install it there. Nothing of it reaches the home screen or a backup
 
 ### Settings
 
+- **First run**: A wizard for the home screen role and notification dots, a backup to restore, the look and a starting layout with the Clock widget
+- **Live preview**: The home screen as it will look, at the top of the Home screen and Icons pages while changing them
+- **Backup and restore**: The layout and the settings in one file; widgets come back to be added again, and apps not installed yet take their places once they are
 - **Home screen**: A 4 × 5 grid with medium icons or 5 × 6 with small ones, labels on one or two lines or none, the search field, new apps on the home screen, wallpaper scrolling, swipe down to search
 - **Icons**: Four shapes for every icon and folder; themed icons in the phone’s colors, on the home screen only or in the drawer too; notification dots
-- **Language**: English or Polish, independent of the system language
+- **Language**: English, Polish, German, Spanish, French, Japanese or Chinese, independent of the system language
 
 ## Permissions
 
 - **Delete apps** (request only): Uninstalling from an app’s menu opens the system’s confirmation
 - **See all apps**: Needed to show apps being installed or restored from the archive; the system tells a launcher about an installation only if the launcher can see the app
 - **App lock**: Shows which apps are under the system’s App lock (granted with the home screen role)
+- **Hidden profiles**: Lets the home screen show the private space (it works only for the default home screen app)
 - **Notification access** (optional, in the system settings): Notification dots and the notification in an app’s menu; nothing leaves the phone
 - No Internet permission
 

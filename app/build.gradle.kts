@@ -17,8 +17,8 @@ android {
         // 35, not the family's 34: Private Space (LauncherUserInfo, ACCESS_HIDDEN_PROFILES) is API 35
         minSdk = 35
         targetSdk = 37
-        versionCode = 3
-        versionName = "v0.2.1"
+        versionCode = 4
+        versionName = "v0.3.0"
     }
 
     buildTypes {
