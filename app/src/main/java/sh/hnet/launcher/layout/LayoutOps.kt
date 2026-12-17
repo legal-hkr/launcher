@@ -136,7 +136,15 @@ object LayoutOps {
 
     /** The widget [id] made [WidgetItem.ready] (its adding is done). */
     fun widgetReady(layout: Layout, id: Long, size: String = Layout.COMPACT): Layout =
-        mapTopLevel(layout, size) { if (it is WidgetItem && it.id == id) it.copy(ready = true) else it }
+        mapTopLevel(layout, size) { if (it is WidgetItem && it.id == id) it.copy(ready = true, fromPlaceholder = false) else it }
+
+    /** The placeholder [id] being added with [appWidgetId] (SPEC §11.4). */
+    fun addingPlaceholder(layout: Layout, id: Long, appWidgetId: Int, size: String = Layout.COMPACT): Layout =
+        mapTopLevel(layout, size) { if (it is WidgetItem && it.id == id) it.copy(appWidgetId = appWidgetId, ready = false, fromPlaceholder = true) else it }
+
+    /** Widget [id] a placeholder again (its adding refused, or left unfinished). */
+    fun backToPlaceholder(layout: Layout, id: Long, size: String = Layout.COMPACT): Layout =
+        mapTopLevel(layout, size) { if (it is WidgetItem && it.id == id) it.copy(appWidgetId = null, ready = true, fromPlaceholder = false) else it }
 
     /** The widgets on the pages. */
     fun widgets(layout: Layout): List<WidgetItem> =

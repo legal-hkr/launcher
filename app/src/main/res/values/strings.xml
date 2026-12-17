@@ -231,4 +231,25 @@
     <string name="title_private_settings">Private space settings</string>
     <string name="desc_private_needs_home">Requires setting as the default home screen</string>
     <string name="menu_install_private">Install in private space</string>
+    <!-- Backup and restore (stage 7a) -->
+    <string name="title_backup">Backup and restore</string>
+    <string name="desc_backup_row">Layout and settings in one file</string>
+    <string name="msg_backup_intro">A backup holds the settings and the home screen’s layout: pages, dock, folders with their names, widget places, pinned shortcuts and hidden apps.</string>
+    <string name="msg_backup_note">Nothing from private space goes into the backup. Widgets come back as placeholders to add again, and apps not installed yet take their places once installed.</string>
+    <string name="label_create_backup">Create backup</string>
+    <string name="label_last_backup">Last backup: %s</string>
+    <string name="label_no_backup">No backup yet</string>
+    <string name="label_saving_backup">Saving…</string>
+    <string name="label_restore_backup">Restore from backup</string>
+    <string name="desc_restore_backup">Replaces the layout and the settings</string>
+    <string name="msg_backup_saved"><![CDATA[Backup saved as <b>%s</b>]]></string>
+    <string name="error_backup_write"><![CDATA[Launcher couldn’t write <b>%s</b>.]]></string>
+    <string name="error_backup_not_ours"><![CDATA[<b>%s</b> isn’t a Launcher backup.]]></string>
+    <string name="error_backup_newer">This backup was made by a newer version of Launcher. Update the app to restore it.</string>
+    <string name="error_backup_unreadable"><![CDATA[Launcher couldn’t read <b>%s</b>.]]></string>
+    <string name="title_restore_confirm">Restore this backup?</string>
+    <string name="msg_restore_from"><![CDATA[<b>%1$s</b> – made on %2$s with version %3$s.]]></string>
+    <string name="msg_restore_replaces">The current layout and settings will be replaced.</string>
+    <string name="msg_restored">Layout and settings restored</string>
+    <string name="msg_widget_waits_for_app">Comes back once its app is installed</string>
 </resources>

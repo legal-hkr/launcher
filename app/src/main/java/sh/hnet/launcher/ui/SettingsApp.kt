@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +48,7 @@ import sh.hnet.launcher.ui.hidden.rememberHideApp
 import sh.hnet.launcher.ui.settings.IconSettingsScreen
 import sh.hnet.launcher.ui.settings.LanguageScreen
 import sh.hnet.launcher.ui.settings.LicensesScreen
+import sh.hnet.launcher.ui.settings.BackupScreen
 import sh.hnet.launcher.ui.settings.ResetScreen
 import sh.hnet.launcher.ui.settings.SettingsRootScreen
 import sh.hnet.launcher.ui.settings.WhatsNewScreen
@@ -60,6 +62,8 @@ fun SettingsApp(onClose: () -> Unit) {
     val context = LocalContext.current
     val stack = rememberNavBackStack(Screen.Settings)
     val snackbars = remember { SnackbarHostState() }
+    // Messages that outlive the page they came from (a backup saved as the page closes)
+    val messageScope = rememberCoroutineScope()
     // Hiding from Settings › Hidden apps (its confirmation and its Undo live here, over every page)
     val hideApp = rememberHideApp(snackbars)
 
@@ -114,6 +118,7 @@ fun SettingsApp(onClose: () -> Unit) {
                             onOpenHidden = { open(Screen.SettingsHidden) },
                             onOpenPrivateSpace = { open(Screen.SettingsPrivateSpace) },
                             onOpenLanguage = { open(Screen.SettingsLanguage) },
+                            onOpenBackup = { open(Screen.SettingsBackup) },
                             onOpenReset = { open(Screen.SettingsReset) },
                             onOpenAbout = { open(Screen.SettingsAbout) },
                         )
@@ -130,6 +135,7 @@ fun SettingsApp(onClose: () -> Unit) {
                     }
                     entry<Screen.SettingsPrivateSpace> { PrivateSpaceScreen(onBack = back) }
                     entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
+                    entry<Screen.SettingsBackup> { BackupScreen(onBack = back, snackbars = snackbars, messageScope = messageScope) }
                     entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
                     entry<Screen.SettingsAbout> {
                         AboutScreen(

@@ -29,6 +29,7 @@ import sh.hnet.launcher.widgets.WidgetProvider
 import sh.hnet.launcher.widgets.Widgets
 import sh.hnet.launcher.apps.DefaultApps
 import sh.hnet.launcher.apps.AppKey
+import sh.hnet.launcher.apps.AppList
 import sh.hnet.launcher.apps.AppRepository
 import sh.hnet.launcher.apps.PackageEvent
 import sh.hnet.launcher.apps.Profile
@@ -69,7 +70,8 @@ class HomeModel(
             val read = store.read()
             val list = apps.apps.first { it.loaded }
             val layout = when (read) {
-                is LayoutRead.Found -> dropMissing(withGridChoice(read.layout))
+                // What waited for its app after a restore and came meanwhile goes to its place
+                is LayoutRead.Found -> Restore.settle(dropMissing(withGridChoice(read.layout)), activitiesIn(list))
                 LayoutRead.Missing -> starting(list.of(Profile.MAIN))
                 is LayoutRead.Broken -> {
                     // A file that couldn't be put aside is never written over
@@ -163,6 +165,31 @@ class HomeModel(
             // The widgets went with the pages (SPEC §15.2): their ids too
             LayoutOps.widgets(current).mapNotNull { it.appWidgetId }.forEach(widgets::delete)
         }
+    }
+
+    /**
+     * A backup's [restoredLayout] in place of this one (SPEC §15.6, LOGIKA §20.1): the current widgets' ids go, what
+     * isn't installed waits for its app. Its pins follow at the next refresh; shortcuts the apps don't offer go then.
+     */
+    fun restore(restoredLayout: Layout) {
+        val current = _layout.value ?: return
+        val restored = Restore.restored(restoredLayout, activitiesIn(apps.apps.value))
+        set(withGridChoice(restored))
+        LayoutOps.widgets(current).mapNotNull { it.appWidgetId }.forEach(widgets::delete)
+        scope.launch(Dispatchers.Main) { refreshPinned() }
+    }
+
+    /**
+     * The restored widget [itemId] being added (SPEC §11.4 Add): its new id, or null when it isn't a placeholder (any
+     * more). A refusal turns it back into the placeholder ([widgetAdded]).
+     */
+    fun addPlaceholder(itemId: Long): Int? {
+        val current = _layout.value ?: return null
+        val widget = LayoutOps.placed(current, itemId)?.item as? WidgetItem ?: return null
+        if (!widget.placeholder) return null
+        val appWidgetId = widgets.allocate()
+        set(LayoutOps.addingPlaceholder(current, itemId, appWidgetId))
+        return appWidgetId
     }
 
     /** [entry] in the first free cell (SPEC §10.2 Add to home screen); the page it went to, from 1. */
@@ -445,6 +472,7 @@ class HomeModel(
             val current = layout.filterNotNull().first()
             pendingAdds -= itemId
             val there = LayoutOps.placed(current, itemId)?.item is WidgetItem
+            val fromPlaceholder = (LayoutOps.placed(current, itemId)?.item as? WidgetItem)?.fromPlaceholder == true
             if (outcome == WidgetOutcome.ADDED && there) {
                 set(LayoutOps.widgetReady(current, itemId))
                 preferences.setWidgetBound()
@@ -452,7 +480,10 @@ class HomeModel(
             }
             // Refused, cancelled, or its place gone meanwhile (Reset layout): no widget, its id deleted, an extra page
             // made for it gone too
-            if (there) {
+            if (there && fromPlaceholder) {
+                // A restored widget's Add refused: the placeholder again, for another try
+                set(LayoutOps.backToPlaceholder(current, itemId))
+            } else if (there) {
                 set(LayoutOps.remove(current, itemId).first)
                 // As after any removal: hidden apps' pages and Undo follow the pages that go
                 dropEmptyPages()
@@ -489,7 +520,9 @@ class HomeModel(
      */
     private fun withWidgetsCleaned(layout: Layout, deleteUnused: Boolean): Layout {
         val drafts = LayoutOps.widgets(layout).filter { !it.ready && it.id !in pendingAdds }
-        val cleaned = if (drafts.isEmpty()) layout else LayoutOps.removeWhere(layout) { item -> drafts.any { it.id == item.id } }
+        // A placeholder being added stays a placeholder
+        val placeholders = drafts.filter { it.fromPlaceholder }.fold(layout) { out, widget -> LayoutOps.backToPlaceholder(out, widget.id) }
+        val cleaned = if (drafts.none { !it.fromPlaceholder }) placeholders else LayoutOps.removeWhere(placeholders) { item -> drafts.any { !it.fromPlaceholder && it.id == item.id } }
         if (deleteUnused) {
             widgets.deleteUnused(LayoutOps.widgets(cleaned).mapNotNull { it.appWidgetId }.toSet())
         } else {
@@ -738,6 +771,13 @@ class HomeModel(
                 if (pruned != current) set(pruned)
             }
             is PackageEvent.Installed -> {
+                // What a restore kept for it first, wherever it stood (LOGIKA §14.3), whatever new apps do
+                _layout.value?.let { current ->
+                    if (current.waiting.any { it.waitsFor(event.packageName, event.profile) }) {
+                        val settled = Restore.settle(current, activitiesIn(apps.apps.value))
+                        if (settled != current) set(settled)
+                    }
+                }
                 // New apps on the home screen (SPEC §4.1): personal and work, never Private Space; only icons not there yet
                 if (event.profile == Profile.PRIVATE || !preferences.newAppsOnHome.first()) return
                 // Read after the suspension: a change made meanwhile is kept
@@ -755,6 +795,21 @@ class HomeModel(
         }
     }
 
+    /** Launcher activities of a package in a profile, null when it has none here: what a restore waits for. */
+    private fun activitiesIn(list: AppList): (String, Profile) -> List<AppKey>? = { packageName, profile ->
+        list.of(profile).filter { it.key.packageName == packageName }.map { it.key }.takeIf { it.isNotEmpty() }
+    }
+
+    private fun WaitingItem.waitsFor(packageName: String, profile: Profile): Boolean {
+        fun Item.of(): Boolean = when (this) {
+            is AppItem -> app.packageName == packageName && app.profile == profile
+            is ShortcutItem -> shortcut.packageName == packageName && shortcut.profile == profile
+            is FolderItem -> items.any { it.of() }
+            is WidgetItem -> false
+        }
+        return item.of()
+    }
+
     /** The read layout without the apps removed while the launcher wasn't running (LOGIKA §14.2). */
     private suspend fun dropMissing(layout: Layout): Layout {
         val packages = mutableSetOf<Pair<String, Profile>>()
@@ -763,7 +818,8 @@ class HomeModel(
                 is AppItem -> packages += item.app.packageName to item.app.profile
                 is ShortcutItem -> packages += item.shortcut.packageName to item.shortcut.profile
                 is FolderItem -> item.items.forEach(::collect)
-                is WidgetItem -> packages += item.packageName to item.profile
+                // A placeholder waits for its app (SPEC §11.4)
+                is WidgetItem -> if (!item.placeholder) packages += item.packageName to item.profile
             }
         }
         layout.dock.forEach(::collect)

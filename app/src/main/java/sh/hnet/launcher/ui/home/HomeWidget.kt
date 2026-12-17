@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +69,7 @@ import sh.hnet.launcher.layout.WidgetItem
 import sh.hnet.launcher.ui.components.AppIcon
 import sh.hnet.launcher.widgets.LauncherWidgetView
 import sh.hnet.launcher.widgets.Span
+import sh.hnet.launcher.widgets.WidgetSetupActivity
 import sh.hnet.launcher.widgets.Widgets
 
 /**
@@ -74,7 +81,7 @@ import sh.hnet.launcher.widgets.Widgets
 @Composable
 fun HomeWidget(item: WidgetItem, page: Int, x: Int, y: Int, width: Dp, height: Dp, span: Span, editing: Boolean) {
     val appWidgetId = item.appWidgetId
-    if (!item.ready || appWidgetId == null) return
+    if (!item.ready) return
     val app = LocalContext.current.applicationContext as LauncherApplication
     // Made again by a tap on the failed frame
     var generation by remember { mutableIntStateOf(0) }
@@ -82,13 +89,18 @@ fun HomeWidget(item: WidgetItem, page: Int, x: Int, y: Int, width: Dp, height: D
     // Asked again when the apps change: loaded after the layout, or the provider's app updated
     val appList by app.apps.apps.collectAsStateWithLifecycle()
     val density = LocalDensity.current
-    val info = remember(appWidgetId, generation, appList) { app.widgets.info(appWidgetId) }
+    val info = remember(appWidgetId, generation, appList) { appWidgetId?.let(app.widgets::info) }
+    // A restored widget (SPEC §11.4): its provider, when its app is here and still offers it
+    val provider = remember(item.provider, item.profile, appList, appWidgetId) {
+        if (appWidgetId != null) null
+        else app.widgets.providers(appList.users.filterKeys { it == item.profile }).firstOrNull { it.info.provider.flattenToString() == item.provider }
+    }
     val owner = remember(item.packageName, item.profile, appList) {
         appList.of(item.profile).firstOrNull { it.key.packageName == item.packageName }
     }
     val plate = MaterialTheme.colorScheme.surfaceContainerHighest.toArgb()
-    val label = remember(info) { info?.loadLabel(app.packageManager) ?: owner?.label.orEmpty() }
-    val failed = info == null || view?.failed == true
+    val label = remember(info, provider) { (info ?: provider?.info)?.loadLabel(app.packageManager) ?: owner?.label.orEmpty() }
+    val failed = appWidgetId == null || info == null || view?.failed == true
     val frame = LocalWidgetFrame.current
     // The widget as the screen shows it, copied at the long press: the drag's picture (SPEC §7.2)
     val activity = LocalActivity.current
@@ -140,7 +152,17 @@ fun HomeWidget(item: WidgetItem, page: Int, x: Int, y: Int, width: Dp, height: D
                 },
             ),
     ) {
-        if (failed) {
+        if (appWidgetId == null) {
+            val context = LocalContext.current
+            PlaceholderWidget(owner, label.ifEmpty { item.packageName }, onAdd = provider?.let { found ->
+                {
+                    app.home.addPlaceholder(item.id)?.let { newId ->
+                        val (cellWidth, cellHeight) = app.home.cells
+                        context.startActivity(WidgetSetupActivity.intent(context, item.id, newId, found, app.widgets.sizeOptions(span, cellWidth, cellHeight)))
+                    }
+                }
+            })
+        } else if (failed) {
             FailedWidget(owner, onReload = {
                 view = null
                 generation++
@@ -164,6 +186,64 @@ fun HomeWidget(item: WidgetItem, page: Int, x: Int, y: Int, width: Dp, height: D
         if (!resizing) current?.updateAppWidgetSize(Bundle(), listOf(SizeF(inner.value, innerHeight.value)))
     }
 }
+
+/**
+ * A widget restored from a backup (SPEC §11.4, §15.6): the failed frame's look, the app's icon, the widget's name and
+ * Add – or, while its app (or the widget) isn't there, a line saying it waits.
+ */
+@Composable
+private fun PlaceholderWidget(owner: AppEntry?, label: String, onAdd: (() -> Unit)?) {
+    // Inset from its cells, so placeholders side by side keep their own edges
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .padding(PLACEHOLDER_INSET)
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // One cell wide: the app's icon and a "+" button; low: the name and Add, the icon goes first
+        val narrow = maxWidth < 120.dp
+        val roomy = maxHeight >= 160.dp
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            if (owner != null && (roomy || narrow)) {
+                AppIcon(owner, 40.dp)
+                Spacer(Modifier.height(8.dp))
+            }
+            if (!narrow || owner == null) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = if (roomy) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (onAdd != null) {
+                Spacer(Modifier.height(8.dp))
+                if (narrow) {
+                    FilledTonalIconButton(onClick = onAdd) {
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.button_add))
+                    }
+                } else {
+                    FilledTonalButton(onClick = onAdd, modifier = Modifier.height(40.dp)) { Text(stringResource(R.string.button_add), maxLines = 1) }
+                }
+            } else if (!narrow) {
+                Text(
+                    stringResource(R.string.msg_widget_waits_for_app),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** How far a placeholder stays inside its cells. */
+private val PLACEHOLDER_INSET = 4.dp
 
 /** The frame of a widget that can't show (SPEC §11.4): `surfaceContainer`, 24 dp corners, the app's icon and two lines. */
 @Composable

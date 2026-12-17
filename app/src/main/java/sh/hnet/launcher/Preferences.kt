@@ -9,7 +9,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import sh.hnet.launcher.backup.BackupSettings
 import sh.hnet.launcher.search.SearchEngine
 
 // A damaged file starts over with the defaults instead of failing every read (the home screen would never start)
@@ -144,6 +146,50 @@ class Preferences(private val context: Context) {
         observed?.let { prefs[DEFAULTS_OBSERVED] = it }
         seen?.let { prefs[DUPLICATES_SEEN] = it }
         bound?.let { prefs[WIDGET_BOUND] = it }
+    }
+
+    /** The settings as a backup holds them (LOGIKA §20.1): what the user chose, as in effect now. */
+    suspend fun snapshot(): BackupSettings = BackupSettings(
+        searchEngine = searchEngine.first().key,
+        recentlyOpened = recentEnabled.first(),
+        keyboardAtOnce = keyboardAtOnce.first(),
+        newAppsOnHome = newAppsOnHome.first(),
+        wallpaperScroll = wallpaperScroll.first(),
+        iconShape = iconShape.first().key,
+        labels = labels.first(),
+        twoLineLabels = twoLineLabels.first(),
+        themedIcons = themedIcons.first(),
+        themedIconsInDrawer = themedIconsInDrawer.first(),
+        notificationDots = notificationDots.first(),
+        searchField = searchField.first(),
+        swipeDown = swipeDown.first(),
+    )
+
+    /**
+     * A backup's settings in place of these: what it leaves out returns to its default, a value this version doesn't
+     * know counts as left out. What the launcher keeps for itself stays, as with [restoreDefaults].
+     */
+    suspend fun replace(settings: BackupSettings) = context.settings.edit { prefs ->
+        val observed = prefs[DEFAULTS_OBSERVED]
+        val seen = prefs[DUPLICATES_SEEN]
+        val bound = prefs[WIDGET_BOUND]
+        prefs.clear()
+        observed?.let { prefs[DEFAULTS_OBSERVED] = it }
+        seen?.let { prefs[DUPLICATES_SEEN] = it }
+        bound?.let { prefs[WIDGET_BOUND] = it }
+        settings.searchEngine?.takeIf { key -> SearchEngine.entries.any { it.key == key } }?.let { prefs[SEARCH_ENGINE] = it }
+        settings.recentlyOpened?.let { prefs[RECENT] = it }
+        settings.keyboardAtOnce?.let { prefs[KEYBOARD_AT_ONCE] = it }
+        settings.newAppsOnHome?.let { prefs[NEW_APPS] = it }
+        settings.wallpaperScroll?.let { prefs[WALLPAPER_SCROLL] = it }
+        settings.iconShape?.takeIf { key -> IconShape.entries.any { it.key == key } }?.let { prefs[ICON_SHAPE] = it }
+        settings.labels?.let { prefs[LABELS] = it }
+        settings.twoLineLabels?.let { prefs[TWO_LINE_LABELS] = it }
+        settings.themedIcons?.let { prefs[THEMED_ICONS] = it }
+        settings.themedIconsInDrawer?.let { prefs[THEMED_ICONS_IN_DRAWER] = it }
+        settings.notificationDots?.let { prefs[NOTIFICATION_DOTS] = it }
+        settings.searchField?.let { prefs[SEARCH_FIELD] = it }
+        settings.swipeDown?.let { prefs[SWIPE_DOWN] = it }
     }
 
     private companion object {

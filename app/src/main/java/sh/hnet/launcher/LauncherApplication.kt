@@ -5,6 +5,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import sh.hnet.launcher.apps.AppRepository
+import sh.hnet.launcher.backup.BackupManager
 import sh.hnet.launcher.data.RecentAppsStore
 import sh.hnet.launcher.icons.IconCache
 import sh.hnet.launcher.layout.HomeModel
@@ -29,4 +30,6 @@ class LauncherApplication : Application() {
     val home: HomeModel by lazy { HomeModel(this, appScope, apps, preferences, widgets) }
 
     val notifications: Notifications by lazy { Notifications(this) }
+
+    val backup: BackupManager by lazy { BackupManager(this, getSharedPreferences("backup_stamps", MODE_PRIVATE)) }
 }

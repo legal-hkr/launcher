@@ -26,10 +26,10 @@ import sh.hnet.launcher.ui.components.SettingsPage
  * screen, the family's problem card with the role request (SPEC §15.3, the family's neutral card with one action
  * rather than the SPEC's error card with two: a request without a dialog opens the system's page by itself). Then
  * Appearance (Home screen, Icons, App drawer), Privacy (Hidden apps, Private space), App (Default home screen, Language), Data
- * (Reset) and About on its own.
+ * (Backup and restore, Reset) and About on its own.
  */
 @Composable
-fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome: () -> Unit, onOpenIcons: () -> Unit, onOpenHidden: () -> Unit, onOpenPrivateSpace: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
+fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome: () -> Unit, onOpenIcons: () -> Unit, onOpenHidden: () -> Unit, onOpenPrivateSpace: () -> Unit, onOpenLanguage: () -> Unit, onOpenBackup: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as LauncherApplication
     val version = BuildConfig.VERSION_NAME.removePrefix("v")
@@ -92,6 +92,9 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome:
             }
         }
         SettingsGroup(stringResource(R.string.title_settings_group_data)) {
+            row { shapes ->
+                SettingsNavigationRow(shapes, R.drawable.ic_settings_backup_restore, stringResource(R.string.title_backup), stringResource(R.string.desc_backup_row), onClick = onOpenBackup)
+            }
             row { shapes ->
                 SettingsNavigationRow(shapes, R.drawable.ic_restart_alt, stringResource(R.string.title_settings_reset), stringResource(R.string.desc_settings_reset_row), onClick = onOpenReset)
             }

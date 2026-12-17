@@ -230,4 +230,25 @@
     <string name="title_private_settings">Ustawienia przestrzeni prywatnej</string>
     <string name="desc_private_needs_home">Wymaga ustawienia jako domyślny ekran główny</string>
     <string name="menu_install_private">Zainstaluj w przestrzeni prywatnej</string>
+    <!-- Backup and restore (stage 7a) -->
+    <string name="title_backup">Kopia zapasowa</string>
+    <string name="desc_backup_row">Układ i ustawienia w jednym pliku</string>
+    <string name="msg_backup_intro">Kopia obejmuje ustawienia i układ ekranu głównego: strony, dok, foldery z nazwami, miejsca widżetów, przypięte skróty i ukryte aplikacje.</string>
+    <string name="msg_backup_note">Kopia nie zawiera niczego z przestrzeni prywatnej. Widżety wracają jako miejsca do ponownego dodania, a aplikacje jeszcze niezainstalowane zajmą swoje miejsca po instalacji.</string>
+    <string name="label_create_backup">Utwórz kopię</string>
+    <string name="label_last_backup">Ostatnia kopia: %s</string>
+    <string name="label_no_backup">Nie utworzono jeszcze kopii</string>
+    <string name="label_saving_backup">Zapisywanie…</string>
+    <string name="label_restore_backup">Przywróć z kopii</string>
+    <string name="desc_restore_backup">Zastępuje układ i ustawienia</string>
+    <string name="msg_backup_saved"><![CDATA[Zapisano kopię jako <b>%s</b>]]></string>
+    <string name="error_backup_write"><![CDATA[Nie udało się zapisać pliku <b>%s</b>.]]></string>
+    <string name="error_backup_not_ours"><![CDATA[Plik <b>%s</b> nie jest kopią zapasową tej aplikacji.]]></string>
+    <string name="error_backup_newer">Tę kopię utworzyła nowsza wersja aplikacji. Zaktualizuj aplikację, żeby ją przywrócić.</string>
+    <string name="error_backup_unreadable"><![CDATA[Nie udało się odczytać pliku <b>%s</b>.]]></string>
+    <string name="title_restore_confirm">Przywrócić tę kopię?</string>
+    <string name="msg_restore_from"><![CDATA[<b>%1$s</b> – kopia z %2$s, wersja %3$s.]]></string>
+    <string name="msg_restore_replaces">Obecny układ i ustawienia zostaną zastąpione.</string>
+    <string name="msg_restored">Przywrócono układ i ustawienia</string>
+    <string name="msg_widget_waits_for_app">Wróci po zainstalowaniu aplikacji</string>
 </resources>

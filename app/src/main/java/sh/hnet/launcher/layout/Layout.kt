@@ -30,6 +30,8 @@ data class Layout(
     val drawerFolders: Map<Profile, List<FolderItem>> = emptyMap(),
     /** Hidden apps (SPEC §13), package + profile, with what their hiding took off the home screen. */
     val hidden: List<HiddenApp> = emptyList(),
+    /** Items of a restored backup whose apps aren't installed yet (LOGIKA §14.3), each with where it stood. */
+    val waiting: List<WaitingItem> = emptyList(),
 ) {
     companion object {
         const val FORMAT_VERSION = 1
@@ -47,6 +49,22 @@ data class HiddenApp(val packageName: String, val profile: Profile, val taken: L
 /** An item hiding took away: on [page] at [x], [y]; a negative page for the dock or a folder (no place to go back to). */
 @Serializable
 data class TakenItem(val item: Item, val page: Int, val x: Int, val y: Int)
+
+/**
+ * An item of a restored backup waiting for its app (LOGIKA §14.3, §20.1) and where it stood in the [size] grid: on
+ * [page] at [x], [y]; or, by a negative [page], in the dock at index [x] ([IN_DOCK]), in folder [folder] at index [x]
+ * on the home screen ([IN_FOLDER]) or in the drawer ([IN_DRAWER_FOLDER]), or a whole drawer folder ([DRAWER]). A
+ * folder waits whole while fewer than two of its apps are there.
+ */
+@Serializable
+data class WaitingItem(val item: Item, val page: Int, val x: Int = 0, val y: Int = 0, val folder: Long? = null, val size: String = Layout.COMPACT) {
+    companion object {
+        const val IN_DOCK = -2
+        const val IN_FOLDER = -3
+        const val IN_DRAWER_FOLDER = -4
+        const val DRAWER = -5
+    }
+}
 
 /** A grid of [columns] × [rows] cells and its pages, the first one the default page. */
 @Serializable
@@ -93,7 +111,18 @@ data class FolderItem(override val id: Long, val name: String, val items: List<I
  */
 @Serializable
 @SerialName("widget")
-data class WidgetItem(override val id: Long, val appWidgetId: Int?, val provider: String, val profile: Profile, val ready: Boolean = true) : Item {
+data class WidgetItem(
+    override val id: Long,
+    val appWidgetId: Int?,
+    val provider: String,
+    val profile: Profile,
+    val ready: Boolean = true,
+    /** A placeholder being added: a refusal or a launcher that died meanwhile turns it back into the placeholder. */
+    val fromPlaceholder: Boolean = false,
+) : Item {
+    /** Restored from a backup and not added yet (SPEC §11.4, §15.6). */
+    val placeholder: Boolean get() = appWidgetId == null && ready
+
     val packageName: String get() = provider.substringBefore('/')
 }
 
@@ -122,7 +151,12 @@ object LayoutFormat {
         } catch (e: IllegalArgumentException) {
             throw UnreadableLayout("not a layout", e)
         }
-        // What the operations take for granted: a compact grid with a page, every item inside it
+        check(layout)
+        return layout
+    }
+
+    /** What the operations take for granted: a compact grid with a page, every item inside it; throws [UnreadableLayout]. */
+    fun check(layout: Layout) {
         val compact = layout.grids[Layout.COMPACT] ?: throw UnreadableLayout("no ${Layout.COMPACT} grid", null)
         if (compact.pages.isEmpty()) throw UnreadableLayout("no page", null)
         for ((name, grid) in layout.grids) {
@@ -132,7 +166,6 @@ object LayoutFormat {
                 }
             }
         }
-        return layout
     }
 }
 
