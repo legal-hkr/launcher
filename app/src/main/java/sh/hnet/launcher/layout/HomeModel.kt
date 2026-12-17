@@ -59,6 +59,10 @@ class HomeModel(
 
     private var started = false
 
+    private val _fresh = MutableStateFlow<Boolean?>(null)
+    /** Whether this process made the starting layout because there was no `layout.json` (a new install); null until read. */
+    val fresh: StateFlow<Boolean?> = _fresh.asStateFlow()
+
     /** Reads the layout (or makes the starting one) and starts following the apps; once per process, main thread. */
     fun start() {
         if (started) return
@@ -82,6 +86,7 @@ class HomeModel(
             }
             // The host's unused ids go only beside a layout that was read: a broken file kept aside may still hold them
             set(withWidgetsCleaned(layout, deleteUnused = read is LayoutRead.Found))
+            _fresh.value = read is LayoutRead.Missing
             // Pins: beside a layout that was read the system learns which it holds (stale ones are let go); beside a
             // broken one nothing is unpinned, a fixed file may still want them
             told = pinsOf(_layout.value ?: layout)
@@ -177,6 +182,48 @@ class HomeModel(
         set(withGridChoice(restored))
         LayoutOps.widgets(current).mapNotNull { it.appWidgetId }.forEach(widgets::delete)
         scope.launch(Dispatchers.Main) { refreshPinned() }
+    }
+
+    /**
+     * The first run's starting layout (SPEC §18 step 5, LOGIKA §20.2) in place of the one made at the start, in the grid
+     * in use: the dock of default apps and, unless [empty], the first row – under [clock] (the family's Clock widget,
+     * as wide as the grid allows and two rows high) when given. The widget is a draft until its adding ends: its item
+     * id, its widget id and its span, for [sh.hnet.launcher.widgets.WidgetSetupActivity]; null without one.
+     */
+    suspend fun useStartingLayout(clock: WidgetProvider?, empty: Boolean): Triple<Long, Int, Span>? {
+        apps.apps.first { it.loaded }
+        val defaults = apps.defaultApps()
+        // After the suspensions: the layout and the apps as they are now
+        val current = _layout.value ?: return null
+        val grid = LayoutOps.grid(current) ?: return null
+        val hiddenKeys = current.hidden.map { it.packageName to it.profile }.toSet()
+        val visible = apps.apps.value.of(Profile.MAIN).filter { (it.key.packageName to it.key.profile) !in hiddenKeys }
+        val area = cells
+        val span = clock?.takeIf { !empty }?.let { provider ->
+            val natural = widgets.span(provider.info, area.width, area.height, grid.columns, grid.rows)
+            val limits = widgets.limits(provider.info, natural, area.width, area.height, grid.columns, grid.rows)
+            Span(
+                if (limits.horizontal) grid.columns.coerceIn(limits.minW, limits.maxW) else natural.x,
+                if (limits.vertical) 2.coerceIn(limits.minH, limits.maxH) else natural.y,
+            ).takeIf { it.x <= grid.columns && it.y < grid.rows }
+        }
+        val fresh = startingFrom(defaults, visible, grid.columns, grid.rows, current.nextId, rowY = span?.y ?: 0)
+            // Empty home screen: the dock only
+            .let { if (empty) it.copy(grids = it.grids.mapValues { (_, g) -> g.copy(pages = listOf(Page())) }) else it }
+        // The drawer's folders and the hidden apps stay; the old pages' widgets go with them
+        var layout = fresh.copy(drawerFolders = current.drawerFolders, hidden = current.hidden.map { app -> app.copy(taken = app.taken.filter { it.item is ShortcutItem }.map { it.copy(page = -1) }) })
+        LayoutOps.widgets(current).mapNotNull { it.appWidgetId }.forEach(widgets::delete)
+        if (clock == null || span == null) {
+            set(layout)
+            return null
+        }
+        val (counted, id) = LayoutOps.newId(layout)
+        val appWidgetId = widgets.allocate()
+        val item = WidgetItem(id, appWidgetId, clock.component.flattenToString(), clock.profile, ready = false)
+        val pages = LayoutOps.grid(counted)!!.pages
+        layout = counted.copy(grids = counted.grids + (Layout.COMPACT to LayoutOps.grid(counted)!!.copy(pages = listOf(pages[0].copy(items = listOf(Placed(item, 0, 0, span.x, span.y)) + pages[0].items)) + pages.drop(1))))
+        set(layout)
+        return Triple(id, appWidgetId, span)
     }
 
     /**
@@ -869,14 +916,14 @@ class HomeModel(
      */
     private suspend fun starting(main: List<AppEntry>): Layout = startingFrom(apps.defaultApps(), main, GridChoice.MEDIUM.columns, GridChoice.MEDIUM.rows, 1L)
 
-    private fun startingFrom(defaults: DefaultApps, main: List<AppEntry>, columns: Int, rows: Int, firstId: Long): Layout {
+    private fun startingFrom(defaults: DefaultApps, main: List<AppEntry>, columns: Int, rows: Int, firstId: Long, rowY: Int = 0): Layout {
         fun first(packageName: String?): AppKey? = packageName?.let { name -> main.firstOrNull { it.key.packageName == name }?.key }
         val dock = listOf(defaults.phone, defaults.sms, defaults.browser, defaults.camera).mapNotNull(::first).distinct()
         val family = FAMILY.mapNotNull(::first).filter { it !in dock }
         val collator = Collator.getInstance(context.resources.configuration.locales[0])
         val others = main.filter { it.key !in dock && it.key !in family }.sortedWith { a, b -> collator.compare(a.label, b.label) }.map { it.key }
         // The first row: the family's four, filled up to four with others (LOGIKA §14.4)
-        return LayoutOps.starting(columns, rows, dock, (family + others).take(FIRST_ROW), firstId)
+        return LayoutOps.starting(columns, rows, dock, (family + others).take(FIRST_ROW), firstId, rowY)
     }
 
     private companion object {

@@ -603,10 +603,10 @@ object LayoutOps {
      * The starting layout (LOGIKA §14.4, [D3]): [dock] in the dock and [firstRow] in the first row of page 1, as many
      * as fit. Ids from 1.
      */
-    fun starting(columns: Int, rows: Int, dock: List<AppKey>, firstRow: List<AppKey>, firstId: Long = 1L): Layout {
+    fun starting(columns: Int, rows: Int, dock: List<AppKey>, firstRow: List<AppKey>, firstId: Long = 1L, rowY: Int = 0): Layout {
         var id = firstId
         val dockItems = dock.map { AppItem(id++, it) }
-        val row = firstRow.take(columns).mapIndexed { x, app -> Placed(AppItem(id++, app), x, 0) }
+        val row = firstRow.take(columns).mapIndexed { x, app -> Placed(AppItem(id++, app), x, rowY.coerceIn(0, rows - 1)) }
         return Layout(nextId = id, grids = mapOf(Layout.COMPACT to Grid(columns, rows, listOf(Page(row)))), dock = dockItems)
     }
 }

@@ -252,4 +252,32 @@
     <string name="msg_restore_replaces">The current layout and settings will be replaced.</string>
     <string name="msg_restored">Layout and settings restored</string>
     <string name="msg_widget_waits_for_app">Comes back once its app is installed</string>
+    <!-- First run (stage 7b) -->
+    <string name="label_step">Step %1$d of %2$d</string>
+    <string name="button_next">Next</string>
+    <string name="button_start">Start</string>
+    <string name="button_skip">Skip</string>
+    <string name="button_done">Done</string>
+    <string name="desc_welcome">Pages with icons, folders and widgets, a dock and an app drawer. The app doesn’t connect to the Internet; the layout and settings stay on the phone.</string>
+    <string name="desc_set_home">Without it, the home button opens another app, and private space, app shortcuts and pinning from apps don’t work.</string>
+    <string name="desc_dots">A dot on an icon shows that the app has notifications. This needs notification access; nothing leaves the phone.</string>
+    <string name="button_allow">Allow</string>
+    <string name="desc_wizard_backup">Start with a layout made from the default apps, or bring back one saved in a backup.</string>
+    <string name="title_start_fresh">Start fresh</string>
+    <string name="desc_start_fresh">Appearance and a starting layout in the next steps.</string>
+    <string name="title_restore_backup">Restore from a backup</string>
+    <string name="desc_restore_backup_wizard">Choose a JSON file saved in Settings.</string>
+    <string name="title_appearance">Appearance</string>
+    <string name="desc_appearance">Labels, themed icons and the other options are in Settings.</string>
+    <string name="title_starting_layout">Starting layout</string>
+    <string name="desc_starting_layout">From the default apps: phone, SMS, browser and camera in the dock.</string>
+    <string name="title_clock_widget">Clock widget</string>
+    <string name="desc_clock_widget_bind">Android asks for permission. With “Always allow” checked, it doesn’t ask again.</string>
+    <string name="button_use_layout">Use this layout</string>
+    <string name="button_empty_home">Empty home screen</string>
+    <string name="button_hide_selected">Hide selected</string>
+    <string name="title_hiding_private">Hiding and private space</string>
+    <string name="desc_hiding_private">Two ways to keep apps out of sight.</string>
+    <string name="desc_hidden_info">Touch and hold an icon and choose “Hide”. The app keeps working; the list is in Settings.</string>
+    <string name="desc_private_info">A separate profile with its own apps, locked by the system. Set it up in Settings.</string>
 </resources>

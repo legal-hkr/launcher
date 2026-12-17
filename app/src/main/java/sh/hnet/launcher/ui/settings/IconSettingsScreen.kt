@@ -96,24 +96,7 @@ fun IconSettingsScreen(onBack: () -> Unit) {
         val themedInDrawer = themedInDrawerOrNull ?: return@SettingsPage
         val dots = dotsOrNull ?: return@SettingsPage
         SettingsGroupHeader(stringResource(R.string.title_shape))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            IconShape.entries.forEachIndexed { index, shape ->
-                CompositionLocalProvider(LocalThemedIcons provides themed) {
-                    ShapeTile(
-                        shape = shape,
-                        sample = sample,
-                        selected = shape == chosen,
-                        first = index == 0,
-                        last = index == IconShape.entries.lastIndex,
-                        onClick = { scope.launch { app.preferences.setIconShape(shape) } },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
+        ShapePicker(sample, themed, chosen, Modifier.padding(horizontal = 16.dp)) { shape -> scope.launch { app.preferences.setIconShape(shape) } }
         Spacer(Modifier.height(16.dp))
         SettingsGroup {
             row { shapes ->
@@ -131,6 +114,29 @@ fun IconSettingsScreen(onBack: () -> Unit) {
                 SettingsSwitchRow(shapes, R.drawable.ic_notifications, stringResource(R.string.title_dots), dots, onCheckedChange = { scope.launch { app.preferences.setNotificationDots(it) } })
             }
             row { shapes -> NotificationAccessRow(shapes, access) }
+        }
+    }
+}
+
+/** The icon shapes as segmented tiles with [sample]'s icon in each (SPEC §15.4); also the wizard's Appearance step. */
+@Composable
+fun ShapePicker(sample: AppEntry?, themed: Boolean, chosen: IconShape, modifier: Modifier = Modifier, onChoose: (IconShape) -> Unit) {
+    Row(
+        modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        IconShape.entries.forEachIndexed { index, shape ->
+            CompositionLocalProvider(LocalThemedIcons provides themed) {
+                ShapeTile(
+                    shape = shape,
+                    sample = sample,
+                    selected = shape == chosen,
+                    first = index == 0,
+                    last = index == IconShape.entries.lastIndex,
+                    onClick = { onChoose(shape) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

@@ -251,4 +251,32 @@
     <string name="msg_restore_replaces">Obecny układ i ustawienia zostaną zastąpione.</string>
     <string name="msg_restored">Przywrócono układ i ustawienia</string>
     <string name="msg_widget_waits_for_app">Wróci po zainstalowaniu aplikacji</string>
+    <!-- First run (stage 7b) -->
+    <string name="label_step">Krok %1$d z %2$d</string>
+    <string name="button_next">Dalej</string>
+    <string name="button_start">Zacznij</string>
+    <string name="button_skip">Pomiń</string>
+    <string name="button_done">Gotowe</string>
+    <string name="desc_welcome">Strony z ikonami, folderami i widżetami, dok i szuflada aplikacji. Aplikacja nie łączy się z Internetem; układ i ustawienia zostają w telefonie.</string>
+    <string name="desc_set_home">Bez tego przycisk ekranu głównego otwiera inną aplikację, a przestrzeń prywatna, skróty aplikacji i przypinanie z aplikacji nie działają.</string>
+    <string name="desc_dots">Kropka na ikonie pokazuje, że aplikacja ma powiadomienia. Do tego potrzebny jest dostęp do powiadomień; nic nie opuszcza telefonu.</string>
+    <string name="button_allow">Zezwól</string>
+    <string name="desc_wizard_backup">Układ z domyślnych aplikacji albo ten zapisany w kopii zapasowej.</string>
+    <string name="title_start_fresh">Zacznij od zera</string>
+    <string name="desc_start_fresh">Wygląd i układ początkowy w kolejnych krokach.</string>
+    <string name="title_restore_backup">Przywróć z kopii</string>
+    <string name="desc_restore_backup_wizard">Wybierz plik JSON zapisany w Ustawieniach.</string>
+    <string name="title_appearance">Wygląd</string>
+    <string name="desc_appearance">Podpisy, ikony tematyczne i pozostałe opcje są w Ustawieniach.</string>
+    <string name="title_starting_layout">Układ początkowy</string>
+    <string name="desc_starting_layout">Z domyślnych aplikacji: telefon, SMS, przeglądarka i aparat w doku.</string>
+    <string name="title_clock_widget">Widżet Zegara</string>
+    <string name="desc_clock_widget_bind">Android zapyta o zgodę. Po zaznaczeniu „Zawsze zezwalaj” przestanie pytać.</string>
+    <string name="button_use_layout">Użyj tego układu</string>
+    <string name="button_empty_home">Pusty ekran główny</string>
+    <string name="button_hide_selected">Ukryj zaznaczone</string>
+    <string name="title_hiding_private">Ukrywanie i przestrzeń prywatna</string>
+    <string name="desc_hiding_private">Dwa sposoby, aby schować aplikacje.</string>
+    <string name="desc_hidden_info">Przytrzymaj ikonę i wybierz „Ukryj”. Aplikacja działa dalej; lista jest w Ustawieniach.</string>
+    <string name="desc_private_info">Osobny profil z własnymi aplikacjami, blokowany przez system. Konfiguracja w Ustawieniach.</string>
 </resources>

@@ -21,6 +21,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
+import sh.hnet.launcher.ui.welcome.wizardAt
+import sh.hnet.launcher.ui.welcome.WizardStep
+import sh.hnet.launcher.ui.welcome.WizardScreen
+import sh.hnet.launcher.ui.settings.HomeRole
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
@@ -99,7 +105,27 @@ class HomeActivity : ComponentActivity() {
                 val current = shape
                 val home = themed
                 val drawer = themedInDrawer
-                if (current != null && home != null && drawer != null) {
+                // The first run (SPEC §18, LOGIKA §20.2): the wizard in the home screen's place until Done; only on a new
+                // install – an update (a layout already there) never shows it ([D13])
+                val wizard by remember { app.preferences.wizard.map { it.orEmpty() } }.collectAsStateWithLifecycle(null)
+                val fresh by app.home.fresh.collectAsStateWithLifecycle()
+                val wizardNow = wizard
+                LaunchedEffect(wizardNow, fresh) {
+                    if (wizardNow != "") return@LaunchedEffect
+                    when (fresh) {
+                        false -> app.preferences.setWizard(WIZARD_DONE)
+                        true -> app.wizardAt(if (HomeRole.isHeld(this@HomeActivity) && app.notifications.access.value) WizardStep.BACKUP else WizardStep.ACCESS)
+                        null -> Unit
+                    }
+                }
+                val step = wizardNow?.let { name -> WizardStep.entries.firstOrNull { it.name == name } }
+                val dark = isSystemInDarkTheme()
+                LaunchedEffect(step != null, dark) { setLightBars(step != null && !dark) }
+                if (current != null && home != null && drawer != null && step != null) {
+                    CompositionLocalProvider(LocalIconShape provides current, LocalThemedIcons provides home, LocalDrawerThemedIcons provides (home && drawer), LocalNotificationDots provides dots, LocalIconStates provides states) {
+                        WizardScreen(step, onStep = { next -> lifecycleScope.launch { app.wizardAt(next) } })
+                    }
+                } else if (current != null && home != null && drawer != null && wizardNow == WIZARD_DONE) {
                     CompositionLocalProvider(LocalIconShape provides current, LocalThemedIcons provides home, LocalDrawerThemedIcons provides (home && drawer), LocalNotificationDots provides dots, LocalIconStates provides states) {
                         HomeScreen(
                             blurSupported = blurSupported.value,

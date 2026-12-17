@@ -17,6 +17,9 @@ import sh.hnet.launcher.search.SearchEngine
 // A damaged file starts over with the defaults instead of failing every read (the home screen would never start)
 private val Context.settings by preferencesDataStore("settings", corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() })
 
+/** [Preferences.wizard] once the wizard ended. */
+const val WIZARD_DONE = "done"
+
 /** Choices the user made in the UI that outlive the process (app-private, not backed up by the system). Every stage adds its settings here. */
 class Preferences(private val context: Context) {
     /** Where "Search" in the search sheet sends the text (owner, 8 Dec 2026): DuckDuckGo unless the browser's own engine is chosen. */
@@ -135,6 +138,23 @@ class Preferences(private val context: Context) {
         context.settings.edit { it[DUPLICATES_SEEN] = signature }
     }
 
+    /**
+     * The first-run wizard (SPEC §18, LOGIKA §20.2): null before it was ever shown, the step it is on, or [WIZARD_DONE].
+     * Not a setting: Reset and a restore keep it.
+     */
+    val wizard: Flow<String?> = context.settings.data.map { it[WIZARD] }.distinctUntilChanged()
+
+    suspend fun setWizard(step: String) {
+        context.settings.edit { it[WIZARD] = step }
+    }
+
+    /** The wizard went on from a restored backup: its appearance, layout and duplicates steps are left out. */
+    val wizardRestored: Flow<Boolean> = context.settings.data.map { it[WIZARD_RESTORED] ?: false }.distinctUntilChanged()
+
+    suspend fun setWizardRestored() {
+        context.settings.edit { it[WIZARD_RESTORED] = true }
+    }
+
     /** Restore defaults (Settings › Reset): every setting of this store back to its default. */
     suspend fun restoreDefaults() = context.settings.edit { prefs ->
         // What the launcher keeps for itself isn't a setting: the defaults' card answered stays answered, the widget
@@ -142,10 +162,14 @@ class Preferences(private val context: Context) {
         val observed = prefs[DEFAULTS_OBSERVED]
         val seen = prefs[DUPLICATES_SEEN]
         val bound = prefs[WIDGET_BOUND]
+        val wizard = prefs[WIZARD]
+        val restored = prefs[WIZARD_RESTORED]
         prefs.clear()
         observed?.let { prefs[DEFAULTS_OBSERVED] = it }
         seen?.let { prefs[DUPLICATES_SEEN] = it }
         bound?.let { prefs[WIDGET_BOUND] = it }
+        wizard?.let { prefs[WIZARD] = it }
+        restored?.let { prefs[WIZARD_RESTORED] = it }
     }
 
     /** The settings as a backup holds them (LOGIKA §20.1): what the user chose, as in effect now. */
@@ -173,10 +197,14 @@ class Preferences(private val context: Context) {
         val observed = prefs[DEFAULTS_OBSERVED]
         val seen = prefs[DUPLICATES_SEEN]
         val bound = prefs[WIDGET_BOUND]
+        val wizard = prefs[WIZARD]
+        val restored = prefs[WIZARD_RESTORED]
         prefs.clear()
         observed?.let { prefs[DEFAULTS_OBSERVED] = it }
         seen?.let { prefs[DUPLICATES_SEEN] = it }
         bound?.let { prefs[WIDGET_BOUND] = it }
+        wizard?.let { prefs[WIZARD] = it }
+        restored?.let { prefs[WIZARD_RESTORED] = it }
         settings.searchEngine?.takeIf { key -> SearchEngine.entries.any { it.key == key } }?.let { prefs[SEARCH_ENGINE] = it }
         settings.recentlyOpened?.let { prefs[RECENT] = it }
         settings.keyboardAtOnce?.let { prefs[KEYBOARD_AT_ONCE] = it }
@@ -209,6 +237,8 @@ class Preferences(private val context: Context) {
         val WIDGET_BOUND = booleanPreferencesKey("widget_bound")
         val DUPLICATES_SEEN = stringPreferencesKey("duplicates_seen")
         val DEFAULTS_OBSERVED = stringPreferencesKey("defaults_observed")
+        val WIZARD = stringPreferencesKey("wizard")
+        val WIZARD_RESTORED = booleanPreferencesKey("wizard_restored")
     }
 }
 

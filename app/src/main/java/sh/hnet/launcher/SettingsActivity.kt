@@ -1,6 +1,9 @@
 package sh.hnet.launcher
 
 import android.os.Bundle
+import sh.hnet.launcher.ui.Screen
+import android.content.Intent
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -29,9 +32,25 @@ class SettingsActivity : ComponentActivity() {
         setContent {
             LauncherTheme {
                 val shape by app.preferences.iconShape.collectAsStateWithLifecycle(IconShape.CIRCLE)
-                CompositionLocalProvider(LocalIconShape provides shape) { SettingsApp(onClose = ::finish) }
+                // Opened on a page (the wizard's last step): that page over the root
+                val start = when (intent?.getStringExtra(EXTRA_PAGE)) {
+                    PAGE_HIDDEN -> Screen.SettingsHidden
+                    PAGE_PRIVATE_SPACE -> Screen.SettingsPrivateSpace
+                    else -> null
+                }
+                CompositionLocalProvider(LocalIconShape provides shape) { SettingsApp(onClose = ::finish, start = start) }
             }
         }
+    }
+
+    companion object {
+        private const val EXTRA_PAGE = "sh.hnet.launcher.PAGE"
+        const val PAGE_HIDDEN = "hidden"
+        const val PAGE_PRIVATE_SPACE = "private_space"
+
+        /** The settings, opened on [page] ([PAGE_HIDDEN], [PAGE_PRIVATE_SPACE]) or on their root. */
+        fun intent(context: Context, page: String? = null): Intent =
+            Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).apply { page?.let { putExtra(EXTRA_PAGE, it) } }
     }
 
     override fun onStop() {

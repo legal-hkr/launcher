@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,6 +81,9 @@ fun FormPage(
     @DrawableRes navigationIcon: Int = R.drawable.ic_arrow_back,
     navigationLabel: String = stringResource(R.string.content_description_back),
     contentSpacing: Dp = 22.dp,
+    /** A second choice of the page (the wizard's Skip, Later): an outlined button of the same size above the main one. */
+    secondaryLabel: String? = null,
+    onSecondary: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val pages = LocalFormPages.current
@@ -109,10 +113,19 @@ fun FormPage(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 content = content,
             )
+            if (secondaryLabel != null && onSecondary != null) {
+                OutlinedButton(
+                    onClick = onSecondary,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp).height(56.dp),
+                ) {
+                    Text(secondaryLabel)
+                }
+            }
             Button(
                 onClick = onConfirm,
                 enabled = confirmEnabled && !busy,
-                modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = if (secondaryLabel != null && onSecondary != null) 8.dp else 16.dp).height(56.dp),
             ) {
                 if (busy) {
                     LoadingIndicator(color = LocalContentColor.current, modifier = Modifier.size(24.dp))

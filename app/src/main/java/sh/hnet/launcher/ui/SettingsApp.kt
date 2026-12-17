@@ -58,9 +58,9 @@ import sh.hnet.launcher.ui.settings.WhatsNewScreen
  * from the root calls [onClose], which ends the settings' activity.
  */
 @Composable
-fun SettingsApp(onClose: () -> Unit) {
+fun SettingsApp(onClose: () -> Unit, start: Screen? = null) {
     val context = LocalContext.current
-    val stack = rememberNavBackStack(Screen.Settings)
+    val stack = if (start == null) rememberNavBackStack(Screen.Settings) else rememberNavBackStack(Screen.Settings, start)
     val snackbars = remember { SnackbarHostState() }
     // Messages that outlive the page they came from (a backup saved as the page closes)
     val messageScope = rememberCoroutineScope()
