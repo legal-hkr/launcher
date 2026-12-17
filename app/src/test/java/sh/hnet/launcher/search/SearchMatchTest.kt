@@ -1,6 +1,8 @@
 package sh.hnet.launcher.search
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -49,5 +51,18 @@ class SearchMatchTest {
     @Test
     fun blankQueryFindsNothing() {
         assertEquals(emptyList<String>(), SearchMatch.rank(listOf("Aparat"), "   ") { listOf(SearchMatch.normalize(it)) })
+    }
+
+    @Test
+    fun privateSpaceFoundFromFourLettersOfItsNameOrAWord() {
+        val names = listOf("Przestrzeń prywatna", "Prywatne")
+        assertTrue(SearchMatch.findsByName(names, "prywat"))
+        assertTrue(SearchMatch.findsByName(names, "przes"))
+        assertTrue(SearchMatch.findsByName(names, "PRZESTRZEN"))
+        assertTrue(SearchMatch.findsByName(names, "przestrzeń pry"))
+        // Fewer than four letters, or not at a word's start
+        assertFalse(SearchMatch.findsByName(names, "pry"))
+        assertFalse(SearchMatch.findsByName(names, "watna"))
+        assertFalse(SearchMatch.findsByName(names, "aparat"))
     }
 }

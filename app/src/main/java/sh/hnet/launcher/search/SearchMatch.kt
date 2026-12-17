@@ -33,6 +33,19 @@ object SearchMatch {
         return if (words.size > 1 && words.all { it in label }) 3 else null
     }
 
+    /**
+     * Whether [query] (raw, as typed) finds the private space by one of its [names] (LOGIKA §8.2): at least four
+     * letters, the start of a name or of one of its words – so "prywat" finds "Przestrzeń prywatna", "przes" too.
+     */
+    fun findsByName(names: List<String>, query: String): Boolean {
+        val q = normalize(query)
+        if (q.count { it.isLetter() } < 4) return false
+        return names.any { name ->
+            val n = normalize(name)
+            n.startsWith(q) || n.split(' ').any { it.startsWith(q) }
+        }
+    }
+
     /** The best level among [labels] (normalized); null when none matches. */
     fun bestLevel(labels: List<String>, query: String): Int? = labels.mapNotNull { level(it, query) }.minOrNull()
 

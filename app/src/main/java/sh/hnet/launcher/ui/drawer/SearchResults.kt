@@ -62,9 +62,9 @@ fun internetRows(query: String, browser: Browser?, engine: SearchEngine): List<W
     return if (WebQuery.looksLikeAddress(text) { Patterns.WEB_URL.matcher(it).matches() }) listOf(WebRow.Open(text), search) else listOf(search)
 }
 
-/** What [query] found among the apps and the shortcuts of [profiles]. */
-class SearchFound(val query: String, val profiles: Set<Profile>, val apps: List<AppEntry>, val shortcuts: List<ShortcutEntry>) {
-    val isEmpty: Boolean get() = apps.isEmpty() && shortcuts.isEmpty()
+/** What [query] found among the apps and the shortcuts of [profiles], and whether it names the private space. */
+class SearchFound(val query: String, val profiles: Set<Profile>, val apps: List<AppEntry>, val shortcuts: List<ShortcutEntry>, val privateSpace: Boolean = false) {
+    val isEmpty: Boolean get() = apps.isEmpty() && shortcuts.isEmpty() && !privateSpace
 }
 
 /**
@@ -78,6 +78,8 @@ fun SearchResultsGrid(
     browser: Browser?,
     engine: SearchEngine,
     found: SearchFound,
+    /** The private space's tile, shown first among the apps when the query names it (LOGIKA §18.5). */
+    privateTile: PrivateSpaceTile?,
     apps: (AppKey) -> AppEntry?,
     columns: Int,
     iconSize: Dp,
@@ -121,8 +123,10 @@ fun SearchResultsGrid(
                 }
             }
         }
-        if (found.apps.isNotEmpty()) {
+        val tile = privateTile?.takeIf { found.privateSpace }
+        if (found.apps.isNotEmpty() || tile != null) {
             sectionHeader("apps", R.string.title_section_apps)
+            if (tile != null) item(key = "private_space") { PrivateSpaceCell(tile, iconSize) }
             itemsIndexed(found.apps, key = { _, entry -> "app:" + entry.key.component + ":" + entry.key.profile }) { index, entry ->
                 AppCell(entry, iconSize, highlighted = false, selected = highlightFirstApp && index == 0, onOpen = onOpen)
             }

@@ -47,6 +47,8 @@ import androidx.compose.ui.semantics.Role
 import kotlin.math.ceil
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.apps.Install
+import sh.hnet.launcher.ui.components.InstallingIcon
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.ui.components.AppIcon
 import sh.hnet.launcher.ui.components.LocalNotificationDots
@@ -73,6 +75,8 @@ fun PrivateSpacePanel(
     iconSize: Dp,
     bottomLimit: Float,
     apps: List<AppEntry>,
+    /** Apps being installed in the space for the first time (LOGIKA §18.7): the installer's name and picture, a ring. */
+    installing: List<Install>,
     onOpen: (AppEntry, Rect) -> Unit,
     onSettings: (() -> Unit)?,
     onInstall: (() -> Unit)?,
@@ -83,7 +87,7 @@ fun PrivateSpacePanel(
     // A cell fits the icon, its gap and one line at any icon size and font scale, as a folder's
     val lineHeight = with(density) { iconLabelStyle().lineHeight.toDp() }
     val cellHeight = maxOf(MIN_CELL_HEIGHT, iconSize + LABEL_GAP + lineHeight + 16.dp)
-    val count = apps.size + if (onInstall != null) 1 else 0
+    val count = apps.size + installing.size + if (onInstall != null) 1 else 0
     val rows = ceil(count / COLUMNS.toFloat()).toInt().coerceAtLeast(1)
     PanelFrame(
         icon = open.icon,
@@ -128,16 +132,16 @@ fun PrivateSpacePanel(
                     .height(cellHeight * minOf(rows, ROWS_IN_VIEW))
                     .verticalScroll(rememberScrollState()),
             ) {
-                // The apps, then Install's place (null)
-                val cells: List<AppEntry?> = apps + if (onInstall != null) listOf(null) else emptyList()
+                // The apps, those being installed, then Install's place (null)
+                val cells: List<Any?> = apps + installing + if (onInstall != null) listOf(null) else emptyList()
                 cells.chunked(COLUMNS).forEach { row ->
                     Row {
-                        row.forEach { entry ->
+                        row.forEach { cell ->
                             Box(Modifier.size(cellWidth, cellHeight), contentAlignment = Alignment.Center) {
-                                if (entry != null) {
-                                    key(entry.key) { PrivateCell(entry, iconSize, cellWidth, onOpen) }
-                                } else if (onInstall != null) {
-                                    InstallCell(iconSize, cellWidth, onInstall)
+                                when (cell) {
+                                    is AppEntry -> key(cell.key) { PrivateCell(cell, iconSize, cellWidth, onOpen) }
+                                    is Install -> key(cell.packageName) { InstallingCell(cell, iconSize, cellWidth) }
+                                    else -> if (onInstall != null) InstallCell(iconSize, cellWidth, onInstall)
                                 }
                             }
                         }
@@ -245,6 +249,24 @@ private fun InstallCell(iconSize: Dp, cellWidth: Dp, onInstall: () -> Unit) {
             stringResource(R.string.label_install),
             style = iconLabelStyle(),
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(cellWidth - 8.dp),
+        )
+    }
+}
+
+/** An app being installed in the space: the installer's picture with the ring, its name; a tap does nothing yet. */
+@Composable
+private fun InstallingCell(install: Install, iconSize: Dp, cellWidth: Dp) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        InstallingIcon(install, iconSize)
+        Spacer(Modifier.height(LABEL_GAP))
+        Text(
+            install.label,
+            style = iconLabelStyle(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,

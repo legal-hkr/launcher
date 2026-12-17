@@ -650,11 +650,14 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         }
     }
 
-    /** The app store of the private space (its Install tile, LOGIKA §18.4), when there is one. */
-    fun privateSpaceStore(): IntentSender? {
+    /**
+     * The app store of the private space (its Install tile, LOGIKA §18.4), when there is one; with [packageName] its
+     * page for that app there (Install in private space, §18.6), as Launcher3.
+     */
+    fun privateSpaceStore(packageName: String? = null): IntentSender? {
         val user = _apps.value.privateSpace?.user ?: return null
         return try {
-            launcherApps.getAppMarketActivityIntent(null, user)
+            launcherApps.getAppMarketActivityIntent(packageName, user)
         } catch (_: SecurityException) {
             null
         }

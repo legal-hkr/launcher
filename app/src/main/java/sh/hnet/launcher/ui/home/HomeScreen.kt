@@ -726,6 +726,8 @@ fun HomeScreen(
     val openShortcutNow by rememberUpdatedState(openShortcut)
     val failedNow by rememberUpdatedState(failed)
     val couldNotShowInfoNow by rememberUpdatedState(couldNotShowInfo)
+    val appListNow by rememberUpdatedState(appList)
+    val couldNotOpenStoreNow by rememberUpdatedState(stringResource(R.string.error_store_not_opened))
     val couldNotUninstallNow by rememberUpdatedState(couldNotUninstall)
     val appActions = remember(view) {
         AppActions(
@@ -757,6 +759,23 @@ fun HomeScreen(
                 closeFolder()
                 setPickerApp(entry.key.packageName to entry.key.profile)
                 pickerOpen = true
+            },
+            // As Launcher3's PRIVATE_PROFILE_INSTALL: a personal app, the space unlocked, the app's activity not in it,
+            // never Settings (LOGIKA §18.6, [D6])
+            canInstallInPrivate = { entry ->
+                val list = appListNow
+                entry.key.profile == Profile.MAIN && list.privateSpace?.state == PrivateState.UNLOCKED &&
+                    entry.key.packageName != SETTINGS_PACKAGE &&
+                    list.of(Profile.PRIVATE).none { it.key.component == entry.key.component }
+            },
+            installInPrivate = { entry ->
+                val sender = app.apps.privateSpaceStore(entry.key.packageName)
+                try {
+                    if (sender == null) throw IntentSender.SendIntentException("No app store in the private space")
+                    startInFront(context, sender)
+                } catch (e: IntentSender.SendIntentException) {
+                    failedNow(couldNotOpenStoreNow, e)
+                }
             },
         )
     }
@@ -1466,14 +1485,16 @@ fun HomeScreen(
                             shift * (1f - drawer.progress)
                         },
                         onFieldPlaced = { risingField.inField = it },
-                        // Its entry hidden in the system's settings: no tile while it is locked, as Launcher3
-                        // (`PrivateProfileManager.isPrivateSpaceHidden`; the system's switch says it hides at the next
-                        // lock, owner, 17 Dec 2026) – search finds it then (stage 5b)
-                        privateSpace = privateSpace?.takeIf { !(it.entryHidden && it.state == PrivateState.LOCKED) }?.let { space ->
+                        privateSpace = privateSpace?.let { space ->
                             val dots = LocalNotificationDots.current
                             val dot = space.state == PrivateState.UNLOCKED && dots.any(appList.of(Profile.PRIVATE))
                             PrivateSpaceTile(space.state, dot, onTap = tapPrivateSpace)
                         },
+                        // Its entry hidden in the system's settings: no tile in the list while it is locked, as
+                        // Launcher3 (`PrivateProfileManager.isPrivateSpaceHidden`; the system's switch says it hides at
+                        // the next lock, owner, 17 Dec 2026) – search finds it then
+                        privateInList = privateSpace?.let { !(it.entryHidden && it.state == PrivateState.LOCKED) } ?: false,
+                        privateApps = if (privateSpace?.state == PrivateState.UNLOCKED) appList.of(Profile.PRIVATE) else emptyList(),
                         defaultsCard = defaultsCard?.let { card ->
                             {
                                 DefaultsCardView(
@@ -1500,6 +1521,11 @@ fun HomeScreen(
                 val locale = LocalConfiguration.current.locales[0]
                 val order = remember(locale) { DrawerOrder(locale) }
                 val privateApps = remember(appList, order) { order.sorted(appList.of(Profile.PRIVATE), label = { it.label }, tieBreak = { it.key.component }) }
+                // First installs only, as in the drawer (updates keep their icon)
+                val installs = LocalIconStates.current.installs
+                val privateInstalls = remember(installs, order) {
+                    order.sorted(installs.values.filter { it.isNew && it.profile == Profile.PRIVATE && it.label.isNotBlank() }, label = { it.label }, tieBreak = { it.packageName })
+                }
                 // Asked once per opening: the system makes a pending intent for each
                 val settings = remember(open) { app.apps.privateSpaceSettings() }
                 val store = remember(open) { app.apps.privateSpaceStore() }
@@ -1512,6 +1538,7 @@ fun HomeScreen(
                         iconSize = iconSize,
                         bottomLimit = windowInfo.containerSize.height.toFloat(),
                         apps = privateApps,
+                        installing = privateInstalls,
                         onOpen = { entry, bounds -> openApp(entry, bounds, false) },
                         onSettings = settings?.let { sender -> { sendToSystem(sender, couldNotOpenPrivateSettings) } },
                         onInstall = store?.let { sender -> { sendToSystem(sender, couldNotOpenStore) } },
@@ -1787,3 +1814,6 @@ class RisingField {
         return from - (top + inSheet) - travel
     }
 }
+
+/** The system's Settings: not offered for installing in the private space (Launcher3's `skip_private_profile_shortcut_packages`). */
+private const val SETTINGS_PACKAGE = "com.android.settings"

@@ -78,6 +78,12 @@ class AppActions(
     val openWidgets: (AppEntry) -> Unit,
     /** Hide (SPEC §13.2): the whole app off the home screen, the drawer and search, with Undo. */
     val hide: (AppEntry) -> Unit,
+    /**
+     * Install in private space (LOGIKA §18.6, [D6]): for a personal app in the drawer while the space is unlocked and
+     * the app isn't in it (as Launcher3, never for Settings); its page in the space's app store.
+     */
+    val canInstallInPrivate: (AppEntry) -> Boolean = { false },
+    val installInPrivate: (AppEntry) -> Unit = {},
 )
 
 val LocalAppActions = staticCompositionLocalOf<AppActions> { error("No AppActions provided") }
@@ -179,56 +185,29 @@ fun AppMenu(
                             },
                         )
                     } else {
-                        // Widgets (when it has any), App info, Hide, then Remove or Add to home screen
-                        val count = if (widgets) 4 else 3
-                        val first = if (widgets) 1 else 0
-                        if (widgets) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_widgets_app), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = { Icon(painterResource(R.drawable.ic_widgets), contentDescription = null, modifier = Modifier.size(24.dp)) },
-                                shape = MenuDefaults.itemShape(0, count).shape,
-                                onClick = {
-                                    onDismiss()
-                                    actions.openWidgets(entry)
-                                },
-                            )
+                        // Widgets (when it has any), App info, Install in private space (in the drawer, when it can
+                        // be), Hide, then Remove or Add to home screen
+                        val items = buildList {
+                            if (widgets) add(MenuAction(R.string.menu_widgets_app, R.drawable.ic_widgets) { actions.openWidgets(entry) })
+                            add(MenuAction(R.string.menu_app_info, R.drawable.ic_info) { actions.appInfo(entry, bounds) })
+                            if (onRemove == null && actions.canInstallInPrivate(entry)) {
+                                add(MenuAction(R.string.menu_install_private, R.drawable.ic_lock) { actions.installInPrivate(entry) })
+                            }
+                            add(MenuAction(R.string.menu_hide, R.drawable.ic_visibility_off) { actions.hide(entry) })
+                            if (onRemove != null) {
+                                add(MenuAction(R.string.menu_remove, R.drawable.ic_close, onRemove))
+                            } else {
+                                add(MenuAction(R.string.menu_add_to_home, R.drawable.ic_add_to_home_screen) { actions.addToHome(entry) })
+                            }
                         }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_app_info), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_info), contentDescription = null, modifier = Modifier.size(24.dp)) },
-                            shape = MenuDefaults.itemShape(first, count).shape,
-                            onClick = {
-                                onDismiss()
-                                actions.appInfo(entry, bounds)
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_hide), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingIcon = { Icon(painterResource(R.drawable.ic_visibility_off), contentDescription = null, modifier = Modifier.size(24.dp)) },
-                            shape = MenuDefaults.itemShape(first + 1, count).shape,
-                            onClick = {
-                                onDismiss()
-                                actions.hide(entry)
-                            },
-                        )
-                        if (onRemove != null) {
+                        items.forEachIndexed { index, item ->
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_remove), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = { Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.size(24.dp)) },
-                                shape = MenuDefaults.itemShape(first + 2, count).shape,
+                                text = { Text(stringResource(item.label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                leadingIcon = { Icon(painterResource(item.icon), contentDescription = null, modifier = Modifier.size(24.dp)) },
+                                shape = MenuDefaults.itemShape(index, items.size).shape,
                                 onClick = {
                                     onDismiss()
-                                    onRemove()
-                                },
-                            )
-                        } else {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_add_to_home), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = { Icon(painterResource(R.drawable.ic_add_to_home_screen), contentDescription = null, modifier = Modifier.size(24.dp)) },
-                                shape = MenuDefaults.itemShape(first + 2, count).shape,
-                                onClick = {
-                                    onDismiss()
-                                    actions.addToHome(entry)
+                                    item.action()
                                 },
                             )
                         }
@@ -313,3 +292,5 @@ private fun MenuNotification(entry: AppEntry, notification: NotificationInfo, on
     }
 }
 
+/** One of the menu's actions: its label, its icon and what it does (after the menu closes). */
+private class MenuAction(val label: Int, val icon: Int, val action: () -> Unit)

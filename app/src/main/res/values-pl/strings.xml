@@ -229,4 +229,5 @@
     <string name="desc_private_entry_shown">Widoczny</string>
     <string name="title_private_settings">Ustawienia przestrzeni prywatnej</string>
     <string name="desc_private_needs_home">Wymaga ustawienia jako domyślny ekran główny</string>
+    <string name="menu_install_private">Zainstaluj w przestrzeni prywatnej</string>
 </resources>

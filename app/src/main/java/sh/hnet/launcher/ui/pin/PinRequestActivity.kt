@@ -146,7 +146,10 @@ class PinRequestActivity : ComponentActivity() {
         }
     }
 
-    /** The profile of [user]; none for the private space – nothing of it goes to the home screen (LOGIKA §18.6). */
+    /**
+     * The profile of [user]; none for the private space – nothing of it goes to the home screen (LOGIKA §18.6). The
+     * system already sends no pin requests from it (its items are restricted on the home screen), so this only guards.
+     */
     private fun profileOf(user: android.os.UserHandle): Profile? =
         app.apps.apps.value.users.entries.firstOrNull { it.value == user }?.key?.takeIf { it != Profile.PRIVATE }
 

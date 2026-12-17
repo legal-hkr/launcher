@@ -188,8 +188,11 @@ fun AppDrawer(
     modifier: Modifier = Modifier,
     /** The defaults' card at the top of the personal list (SPEC §13.4), when there is one. */
     defaultsCard: (@Composable () -> Unit)? = null,
-    /** The private space's tile after the personal list (LOGIKA §18.3), when there is a space and its entry is shown. */
+    /** The private space's tile (LOGIKA §18.3, §18.5): there is a space; [privateInList] whether its entry is shown after the personal list (search finds it either way). */
     privateSpace: PrivateSpaceTile? = null,
+    privateInList: Boolean = true,
+    /** The unlocked private space's apps, found by search under the personal ones (LOGIKA §18.5, [D5]); empty while locked. */
+    privateApps: List<AppEntry> = emptyList(),
     /** How far the field stands off its place now (it rises from the home screen's field), and where its place is. */
     fieldShift: () -> Float = { 0f },
     onFieldPlaced: (LayoutCoordinates) -> Unit = {},
@@ -211,6 +214,12 @@ fun AppDrawer(
     }
     val shown = remember(apps, searched) { searched.flatMap { apps[it].orEmpty() } }
     val sorted = remember(shown, order) { order.sorted(shown, label = { it.label }, tieBreak = { it.key.component }) }
+    // The private space goes with the personal apps: in the search sheet and in the drawer's Personal list
+    val withPrivate = Profile.MAIN in searched
+    val privateSorted = remember(privateApps, order, withPrivate) {
+        if (withPrivate) order.sorted(privateApps, label = { it.label }, tieBreak = { it.key.component }) else emptyList()
+    }
+    val privateNames = listOf(stringResource(R.string.label_private_space), stringResource(R.string.label_private_tile))
     // The list (SPEC §6.3, §6.7): the chosen profile's apps not in its drawer folders, and those folders (with at least
     // two apps still installed), all in the drawer's order – a folder by its name, an unnamed one by its first app
     val folders = drawerFolders[profile].orEmpty()
@@ -230,7 +239,7 @@ fun AppDrawer(
             .map { DrawerEntry.Installing(it) }
         order.sorted(loose + folderEntries + installing, label = { it.label }, tieBreak = { it.key.toString() })
     }
-    val byKey = remember(apps) { apps.values.flatten().associateBy { it.key } }
+    val byKey = remember(apps, privateSorted) { (apps.values.flatten() + privateSorted).associateBy { it.key } }
     val gridState = rememberLazyGridState()
     val workGridState = rememberLazyGridState()
     var highlightedLetter by remember { mutableStateOf<String?>(null) }
@@ -242,7 +251,7 @@ fun AppDrawer(
     val web = remember(text, browser, engine, mode) { if (mode == SheetMode.SEARCH) internetRows(text, browser, engine) else emptyList() }
     var found by remember { mutableStateOf<SearchFound?>(null) }
     val loadShortcutsNow by rememberUpdatedState(loadShortcuts)
-    LaunchedEffect(text, sorted, shortcutsChanged) {
+    LaunchedEffect(text, sorted, privateSorted, shortcutsChanged) {
         if (text.isBlank()) {
             found = null
             return@LaunchedEffect
@@ -254,8 +263,10 @@ fun AppDrawer(
             SearchFound(
                 query = text,
                 profiles = searched,
-                apps = SearchMatch.rank(sorted, text) { listOf(it.searchLabel) },
+                // The private space's apps under the personal ones, each list in its own ranking
+                apps = SearchMatch.rank(sorted, text) { listOf(it.searchLabel) } + SearchMatch.rank(privateSorted, text) { listOf(it.searchLabel) },
                 shortcuts = SearchMatch.rank(shortcutsSorted, text) { it.searchLabels }.take(MAX_SHORTCUTS),
+                privateSpace = withPrivate && SearchMatch.findsByName(privateNames, text),
             )
         }
     }
@@ -388,6 +399,7 @@ fun AppDrawer(
                             result.profiles,
                             result.apps.filter { it.key in byKey },
                             result.shortcuts.filter { shortcut -> byKey.values.any { it.key.packageName == shortcut.key.packageName && it.key.profile == shortcut.key.profile } },
+                            privateSpace = result.privateSpace && privateSpace != null,
                         )
                     }
                     val workList = mode == SheetMode.DRAWER && profile == Profile.WORK
@@ -415,6 +427,7 @@ fun AppDrawer(
                             engine = engine,
                             // Results of the other profile never show for this one (the switch while text is typed)
                             found = results?.takeIf { it.profiles == searched } ?: SearchFound(text, searched, emptyList(), emptyList()),
+                            privateTile = privateSpace,
                             apps = { byKey[it] },
                             columns = columns,
                             iconSize = iconSize,
@@ -431,7 +444,7 @@ fun AppDrawer(
                         else -> {
                             AllApps(
                                 card = defaultsCard.takeIf { profile == Profile.MAIN },
-                                privateSpace = privateSpace.takeIf { profile == Profile.MAIN },
+                                privateSpace = privateSpace.takeIf { profile == Profile.MAIN && privateInList },
                                 entries = listEntries,
                                 order = order,
                                 onOpenFolder = { folder, bounds -> onOpenFolder(folder, bounds, profile) },
@@ -662,6 +675,7 @@ internal fun AppCell(
     val actions = LocalAppActions.current
     val dragging = LocalDragController.current
     val held = rememberPressScale()
+    val inPrivateSpace = entry.key.profile == Profile.PRIVATE
     var menu by rememberMenuState()
     var shortcuts by remember { mutableStateOf(emptyList<ShortcutEntry>()) }
     // The shortcuts are asked for when the menu opens; it shows at once, they join it when they come. Kept while it
@@ -681,15 +695,18 @@ internal fun AppCell(
                 onTap = { onOpen(entry, iconBounds) },
                 onLongPress = { menu = true },
                 onDragStart = { press, finger ->
-                    menu = false
-                    // The bounds hold the growth while held: the dragged icon starts at that size
-                    val grown = held.value.coerceAtLeast(0.01f)
-                    held.snap()
-                    dragging.start(Drag(null, entry, DragSource.DRAWER, (press - iconBounds.topLeft) / grown, startScale = grown, listed = mergeKey != null), finger)
+                    // A private space app (a search result) isn't lifted: nothing of it goes to the home screen
+                    if (!inPrivateSpace) {
+                        menu = false
+                        // The bounds hold the growth while held: the dragged icon starts at that size
+                        val grown = held.value.coerceAtLeast(0.01f)
+                        held.snap()
+                        dragging.start(Drag(null, entry, DragSource.DRAWER, (press - iconBounds.topLeft) / grown, startScale = grown, listed = mergeKey != null), finger)
+                    }
                 },
-                onDrag = dragging::move,
-                onDragEnd = dragging::drop,
-                onDragCancel = dragging::cancel,
+                onDrag = { if (!inPrivateSpace) dragging.move(it) },
+                onDragEnd = { if (!inPrivateSpace) dragging.drop() },
+                onDragCancel = { if (!inPrivateSpace) dragging.cancel() },
                 onPress = { held.pressed = it },
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -843,7 +860,7 @@ class PrivateSpaceTile(val state: PrivateState, val dot: Boolean, val onTap: (Re
  * isn't dragged.
  */
 @Composable
-private fun PrivateSpaceCell(tile: PrivateSpaceTile, iconSize: Dp, modifier: Modifier = Modifier) {
+internal fun PrivateSpaceCell(tile: PrivateSpaceTile, iconSize: Dp, modifier: Modifier = Modifier) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     // A short label in one line, as every other cell's (owner, 17 Dec 2026: "Private space" in two lines pushed the
     // tile up); the screen reader hears the space's full name
