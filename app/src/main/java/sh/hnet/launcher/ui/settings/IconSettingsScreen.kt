@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import sh.hnet.launcher.IconShape
 import sh.hnet.launcher.LauncherApplication
 import sh.hnet.launcher.R
+import sh.hnet.launcher.ui.home.SettingsPreview
 import sh.hnet.launcher.apps.AppEntry
 import sh.hnet.launcher.apps.Profile
 import sh.hnet.launcher.ui.components.AppIcon
@@ -90,7 +91,7 @@ fun IconSettingsScreen(onBack: () -> Unit) {
         app.notifications.refreshAccess()
         onPauseOrDispose {}
     }
-    SettingsPage(title = stringResource(R.string.title_icons), onBack = onBack) {
+    SettingsPage(title = stringResource(R.string.title_icons), onBack = onBack, pinned = { SettingsPreview() }) {
         // Shown once read: no switch moving and no tile changing in the first frames
         val themed = themedOrNull ?: return@SettingsPage
         val themedInDrawer = themedInDrawerOrNull ?: return@SettingsPage

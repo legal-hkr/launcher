@@ -187,6 +187,33 @@ private const val LAUNCH_SETTLE_MS = 1000L
 /** The smallest icon, at the largest font scale on the shortest window. */
 private val MIN_ICON = 32.dp
 
+/** The home screen's icon size, the label lines that fit and the dock's row height (SPEC §4.2); also the live preview's. */
+internal class HomeSizing(val icon: Dp, val lines: Int, val bottomRow: Dp)
+
+/**
+ * The icon size (SPEC §4.2) on a screen of [width] × [height] with [insets] (the status and navigation bars): from the
+ * grid choice ([choiceIcon]), but no wider than the cell less 12 dp, and small enough that icon, gap and labels fit a
+ * row at the font scale in use; the dock and the drawer use the same. Labels give way before icons get too small (many
+ * rows, two lines, a large font): two lines become one, then none.
+ */
+internal fun homeSizing(width: Dp, height: Dp, insets: Dp, labelHeight: Dp, columns: Int, rows: Int, choiceIcon: Dp, labelLines: Int, searchField: Boolean, dockCount: Int): HomeSizing {
+    // Without the search field its 56 dp and the 24 dp over it go to the grid
+    val fixed = insets + 8.dp + 16.dp + 6.dp + 24.dp + (if (searchField) 24.dp + 56.dp else 0.dp) + 12.dp
+    // As wide as a cell less 12 dp, and as a dock slot less 8 dp (SPEC §5.3): a full dock of 6 on a narrow phone
+    // makes all icons a little smaller rather than touching (the same size everywhere, SPEC §5.1)
+    val byWidth = minOf((width - PAGE_PADDING * 2) / columns - 12.dp, if (dockCount > 0) (width - 24.dp) / dockCount - 8.dp else width)
+    fun sizeFor(lines: Int): Dp {
+        val labels = ((if (lines > 0) LABEL_GAP else 0.dp) + labelHeight * lines) * rows
+        // The dock's row is one more icon high; without the field it is at least edit mode's 56 dp buttons, so
+        // the pages don't jump when the mode starts
+        val shared = minOf(choiceIcon, byWidth, (height - fixed - labels) / (rows + 1))
+        return if (searchField || shared >= EDIT_ROW) shared else minOf(choiceIcon, byWidth, (height - fixed - EDIT_ROW - labels) / rows)
+    }
+    val lines = (labelLines downTo 0).firstOrNull { sizeFor(it) >= MIN_ICON } ?: 0
+    val icon = sizeFor(lines).coerceAtLeast(MIN_ICON)
+    return HomeSizing(icon, lines, if (searchField) icon else maxOf(icon, EDIT_ROW))
+}
+
 /** Edit mode's buttons (SPEC §7.1), in place of the dock (and the field). */
 private val EDIT_ROW = 56.dp
 
@@ -1271,24 +1298,11 @@ fun HomeScreen(
         val rows = grid?.rows ?: GridChoice.MEDIUM.rows
         val insets = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val labelHeight = with(density) { labelStyle(MaterialTheme.typography.bodySmall, labelSize).lineHeight.toDp() }
-        // Without the search field its 56 dp and the 24 dp over it go to the grid
-        val fixed = insets + 8.dp + 16.dp + 6.dp + 24.dp + (if (searchFieldOn) 24.dp + 56.dp else 0.dp) + 12.dp
-        // As wide as a cell less 12 dp, and as a dock slot less 8 dp (SPEC §5.3): a full dock of 6 on a narrow phone
-        // makes all icons a little smaller rather than touching (the same size everywhere, SPEC §5.1)
-        val dockCount = layout?.dock?.size ?: 0
-        val byWidth = minOf((maxWidth - PAGE_PADDING * 2) / columns - 12.dp, if (dockCount > 0) (maxWidth - 24.dp) / dockCount - 8.dp else maxWidth)
-        fun sizeFor(lines: Int): Dp {
-            val labels = ((if (lines > 0) LABEL_GAP else 0.dp) + labelHeight * lines) * rows
-            // The dock's row is one more icon high; without the field it is at least edit mode's 56 dp buttons, so
-            // the pages don't jump when the mode starts
-            val shared = minOf(iconSizeDp.dp, byWidth, (maxHeight - fixed - labels) / (rows + 1))
-            return if (searchFieldOn || shared >= EDIT_ROW) shared else minOf(iconSizeDp.dp, byWidth, (maxHeight - fixed - EDIT_ROW - labels) / rows)
-        }
-        // Labels give way before icons get too small (many rows, two lines, a large font): two lines become one, then none
-        val shownLines = (labelLines downTo 0).firstOrNull { sizeFor(it) >= MIN_ICON } ?: 0
-        val iconSize = sizeFor(shownLines).coerceAtLeast(MIN_ICON)
+        val sizing = homeSizing(maxWidth, maxHeight, insets, labelHeight, columns, rows, iconSizeDp.dp, labelLines, searchFieldOn, layout?.dock?.size ?: 0)
+        val shownLines = sizing.lines
+        val iconSize = sizing.icon
         val labelGap = if (shownLines > 0) LABEL_GAP else 0.dp
-        val bottomRow = if (searchFieldOn) iconSize else maxOf(iconSize, EDIT_ROW)
+        val bottomRow = sizing.bottomRow
         geometry.iconPx = with(density) { iconSize.toPx() }
         dragController.iconPx = geometry.iconPx
         geometry.labelPx = with(density) { (labelHeight * shownLines).toPx() }

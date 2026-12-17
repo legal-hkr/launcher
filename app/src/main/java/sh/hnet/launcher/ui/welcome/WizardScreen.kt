@@ -52,6 +52,7 @@ import sh.hnet.launcher.WIZARD_DONE
 import sh.hnet.launcher.apps.AppEntry
 import sh.hnet.launcher.apps.Duplicates
 import sh.hnet.launcher.apps.Profile
+import sh.hnet.launcher.layout.Layout
 import sh.hnet.launcher.layout.LayoutOps
 import sh.hnet.launcher.ui.components.AppIcon
 import sh.hnet.launcher.ui.components.AppLogo
@@ -67,6 +68,7 @@ import sh.hnet.launcher.ui.components.SettingsRadioRow
 import sh.hnet.launcher.ui.components.SettingsSwitchRow
 import sh.hnet.launcher.ui.components.groupShapes
 import sh.hnet.launcher.ui.components.settingsRowColors
+import sh.hnet.launcher.ui.home.HomePreview
 import sh.hnet.launcher.ui.settings.ChoiceRow
 import sh.hnet.launcher.ui.settings.HomeRole
 import sh.hnet.launcher.ui.settings.ShapePicker
@@ -213,7 +215,7 @@ private fun AccessStep(step: String, home: Boolean, access: Boolean, onHomeChang
     }
 }
 
-/** Appearance (SPEC §18 step 4): the grid and the icons' shape, saved at once as in Settings. The live preview comes with 7c. */
+/** Appearance (SPEC §18 step 4): the live preview, the grid and the icons' shape, saved at once as in Settings. */
 @Composable
 private fun AppearanceStep(step: String, onNext: () -> Unit) {
     val app = LocalContext.current.applicationContext as LauncherApplication
@@ -224,6 +226,9 @@ private fun AppearanceStep(step: String, onNext: () -> Unit) {
     val sample = list.of(Profile.MAIN).let { main -> main.firstOrNull { it.key.packageName == phone } ?: main.firstOrNull() }
     val themed = LocalThemedIcons.current
     WizardPage(step, stringResource(R.string.title_appearance), stringResource(R.string.desc_appearance), stringResource(R.string.button_next), onNext) {
+        // The page as it will look, following each choice ([D15])
+        HomePreview(layout, Modifier.align(Alignment.CenterHorizontally))
+        Spacer(Modifier.height(20.dp))
         val grid = layout?.let { LayoutOps.grid(it) }
         if (grid != null) {
             SettingsGroup {
@@ -254,6 +259,12 @@ private fun LayoutStep(step: String, onNext: () -> Unit) {
     var withClock by rememberSaveable { mutableStateOf(true) }
     val newApps by app.preferences.newAppsOnHome.collectAsStateWithLifecycle(true)
     var busy by remember { mutableStateOf(false) }
+    // The layout Use this layout would make, shown before it is chosen ([D15])
+    val layout by app.home.layout.collectAsStateWithLifecycle()
+    val grid = layout?.let { LayoutOps.grid(it) }
+    val proposed by produceState<Layout?>(null, withClock, clock, grid?.columns, grid?.rows, list) {
+        value = app.home.proposedStartingLayout(clock?.takeIf { withClock }, empty = false)
+    }
     fun use(empty: Boolean) {
         if (busy) return
         busy = true
@@ -272,6 +283,8 @@ private fun LayoutStep(step: String, onNext: () -> Unit) {
         step, stringResource(R.string.title_starting_layout), stringResource(R.string.desc_starting_layout), stringResource(R.string.button_use_layout), onConfirm = { use(empty = false) },
         secondaryLabel = stringResource(R.string.button_empty_home), onSecondary = { use(empty = true) },
     ) {
+        HomePreview(proposed, Modifier.align(Alignment.CenterHorizontally))
+        Spacer(Modifier.height(20.dp))
         SettingsGroup {
             if (clock != null) {
                 row { shapes ->

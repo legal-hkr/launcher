@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import sh.hnet.launcher.LauncherApplication
 import sh.hnet.launcher.R
+import sh.hnet.launcher.ui.home.SettingsPreview
 import sh.hnet.launcher.apps.Browser
 import sh.hnet.launcher.layout.LayoutOps
 import sh.hnet.launcher.search.SearchEngine
@@ -68,7 +69,7 @@ fun HomeSettingsScreen(onBack: () -> Unit) {
         onPauseOrDispose {}
     }
     var confirmReset by remember { mutableStateOf(false) }
-    SettingsPage(title = stringResource(R.string.title_home_screen), onBack = onBack) {
+    SettingsPage(title = stringResource(R.string.title_home_screen), onBack = onBack, pinned = { SettingsPreview() }) {
         SettingsGroup(stringResource(R.string.title_group_layout)) {
             // The grid lives in the layout (it is rebuilt for a new size, LOGIKA [D1]): shown once the layout is read
             // Columns, rows and the icon size as one choice (owner, 9 Dec 2026)

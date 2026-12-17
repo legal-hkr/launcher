@@ -185,12 +185,12 @@ class HomeModel(
     }
 
     /**
-     * The first run's starting layout (SPEC §18 step 5, LOGIKA §20.2) in place of the one made at the start, in the grid
-     * in use: the dock of default apps and, unless [empty], the first row – under [clock] (the family's Clock widget,
-     * as wide as the grid allows and two rows high) when given. The widget is a draft until its adding ends: its item
-     * id, its widget id and its span, for [sh.hnet.launcher.widgets.WidgetSetupActivity]; null without one.
+     * The first run's starting layout (SPEC §18 step 5, LOGIKA §20.2) as it would replace the one made at the start, in
+     * the grid in use: the dock of default apps and, unless [empty], the first row – under [clock] (the family's Clock
+     * widget, as wide as the grid allows and two rows high, as a placeholder here) when given. Also the wizard's
+     * preview. Null without a layout.
      */
-    suspend fun useStartingLayout(clock: WidgetProvider?, empty: Boolean): Triple<Long, Int, Span>? {
+    suspend fun proposedStartingLayout(clock: WidgetProvider?, empty: Boolean): Layout? {
         apps.apps.first { it.loaded }
         val defaults = apps.defaultApps()
         // After the suspensions: the layout and the apps as they are now
@@ -210,20 +210,32 @@ class HomeModel(
         val fresh = startingFrom(defaults, visible, grid.columns, grid.rows, current.nextId, rowY = span?.y ?: 0)
             // Empty home screen: the dock only
             .let { if (empty) it.copy(grids = it.grids.mapValues { (_, g) -> g.copy(pages = listOf(Page())) }) else it }
-        // The drawer's folders and the hidden apps stay; the old pages' widgets go with them
-        var layout = fresh.copy(drawerFolders = current.drawerFolders, hidden = current.hidden.map { app -> app.copy(taken = app.taken.filter { it.item is ShortcutItem }.map { it.copy(page = -1) }) })
+        // The drawer's folders and the hidden apps stay
+        val layout = fresh.copy(drawerFolders = current.drawerFolders, hidden = current.hidden.map { app -> app.copy(taken = app.taken.filter { it.item is ShortcutItem }.map { it.copy(page = -1) }) })
+        if (clock == null || span == null) return layout
+        val (counted, id) = LayoutOps.newId(layout)
+        val item = WidgetItem(id, null, clock.component.flattenToString(), clock.profile)
+        val pages = LayoutOps.grid(counted)!!.pages
+        return counted.copy(grids = counted.grids + (Layout.COMPACT to LayoutOps.grid(counted)!!.copy(pages = listOf(pages[0].copy(items = listOf(Placed(item, 0, 0, span.x, span.y)) + pages[0].items)) + pages.drop(1))))
+    }
+
+    /**
+     * [proposedStartingLayout] put in place; the old pages' widgets go. Its Clock widget is a draft until its adding ends:
+     * its item id, its widget id and its span, for [sh.hnet.launcher.widgets.WidgetSetupActivity]; null without one.
+     */
+    suspend fun useStartingLayout(clock: WidgetProvider?, empty: Boolean): Triple<Long, Int, Span>? {
+        val proposed = proposedStartingLayout(clock, empty) ?: return null
+        val current = _layout.value ?: return null
         LayoutOps.widgets(current).mapNotNull { it.appWidgetId }.forEach(widgets::delete)
-        if (clock == null || span == null) {
-            set(layout)
+        val widget = LayoutOps.widgets(proposed).firstOrNull()
+        if (widget == null) {
+            set(proposed)
             return null
         }
-        val (counted, id) = LayoutOps.newId(layout)
         val appWidgetId = widgets.allocate()
-        val item = WidgetItem(id, appWidgetId, clock.component.flattenToString(), clock.profile, ready = false)
-        val pages = LayoutOps.grid(counted)!!.pages
-        layout = counted.copy(grids = counted.grids + (Layout.COMPACT to LayoutOps.grid(counted)!!.copy(pages = listOf(pages[0].copy(items = listOf(Placed(item, 0, 0, span.x, span.y)) + pages[0].items)) + pages.drop(1))))
-        set(layout)
-        return Triple(id, appWidgetId, span)
+        set(LayoutOps.addingPlaceholder(proposed, widget.id, appWidgetId).let { LayoutOps.mapWidget(it, widget.id) { w -> w.copy(fromPlaceholder = false) } })
+        val placed = LayoutOps.placed(proposed, widget.id) ?: return null
+        return Triple(widget.id, appWidgetId, Span(placed.spanX, placed.spanY))
     }
 
     /**
