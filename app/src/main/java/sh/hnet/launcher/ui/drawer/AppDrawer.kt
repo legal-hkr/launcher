@@ -121,6 +121,9 @@ import sh.hnet.launcher.ui.components.MAIN_ACTION_CLEARANCE
 import sh.hnet.launcher.ui.components.MainActionButton
 import sh.hnet.launcher.ui.components.mainActionPlace
 import sh.hnet.launcher.apps.Profile
+import sh.hnet.launcher.apps.PrivateState
+import sh.hnet.launcher.ui.components.PrivateSpaceIcon
+import androidx.compose.runtime.Immutable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -185,6 +188,8 @@ fun AppDrawer(
     modifier: Modifier = Modifier,
     /** The defaults' card at the top of the personal list (SPEC §13.4), when there is one. */
     defaultsCard: (@Composable () -> Unit)? = null,
+    /** The private space's tile after the personal list (LOGIKA §18.3), when there is a space and its entry is shown. */
+    privateSpace: PrivateSpaceTile? = null,
     /** How far the field stands off its place now (it rises from the home screen's field), and where its place is. */
     fieldShift: () -> Float = { 0f },
     onFieldPlaced: (LayoutCoordinates) -> Unit = {},
@@ -426,6 +431,7 @@ fun AppDrawer(
                         else -> {
                             AllApps(
                                 card = defaultsCard.takeIf { profile == Profile.MAIN },
+                                privateSpace = privateSpace.takeIf { profile == Profile.MAIN },
                                 entries = listEntries,
                                 order = order,
                                 onOpenFolder = { folder, bounds -> onOpenFolder(folder, bounds, profile) },
@@ -536,6 +542,7 @@ internal fun SearchField(
 @Composable
 private fun AllApps(
     card: (@Composable () -> Unit)?,
+    privateSpace: PrivateSpaceTile?,
     entries: List<DrawerEntry>,
     order: DrawerOrder,
     onOpenFolder: (FolderItem, Rect) -> Unit,
@@ -614,6 +621,10 @@ private fun AllApps(
                     is DrawerEntry.Folder -> DrawerFolderCell(entry, iconSize, highlighted = entry.key == highlightedKey, onOpen = onOpenFolder, modifier = Modifier.animateItem())
                     is DrawerEntry.Installing -> InstallingCell(entry.install, iconSize, Modifier.animateItem())
                 }
+            }
+            // After the last app, with no letter of its own (LOGIKA §18.3)
+            if (privateSpace != null) {
+                item(key = "private_space") { PrivateSpaceCell(privateSpace, iconSize, Modifier.animateItem()) }
             }
         }
         LetterScroller(
@@ -812,6 +823,44 @@ private fun DrawerFolderCell(entry: DrawerEntry.Folder, iconSize: Dp, highlighte
         Spacer(Modifier.height(LABEL_GAP))
         Text(
             entry.folder.name,
+            style = iconLabelStyle(),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        )
+    }
+}
+
+/** What the drawer's private space tile shows ([state], a notification [dot]) and does on a tap at its icon's bounds. */
+@Immutable
+class PrivateSpaceTile(val state: PrivateState, val dot: Boolean, val onTap: (Rect) -> Unit)
+
+/**
+ * The private space's tile (SPEC §14.2, LOGIKA §18.3): looks like a folder with a lock and no previews, labelled
+ * "Private" (not the SPEC's "Private space" in two lines). A tap unlocks the space or opens it; it has no menu and
+ * isn't dragged.
+ */
+@Composable
+private fun PrivateSpaceCell(tile: PrivateSpaceTile, iconSize: Dp, modifier: Modifier = Modifier) {
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    // A short label in one line, as every other cell's (owner, 17 Dec 2026: "Private space" in two lines pushed the
+    // tile up); the screen reader hears the space's full name
+    val description = stringResource(R.string.label_private_space)
+    Column(
+        modifier
+            .height(LocalCellHeight.current)
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(role = Role.Button) { tile.onTap(bounds) }
+            .semantics { contentDescription = description },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        PrivateSpaceIcon(tile.state, iconSize, Modifier.onGloballyPositioned { bounds = it.boundsInWindow() }, dot = tile.dot)
+        Spacer(Modifier.height(LABEL_GAP))
+        Text(
+            stringResource(R.string.label_private_tile),
             style = iconLabelStyle(),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,

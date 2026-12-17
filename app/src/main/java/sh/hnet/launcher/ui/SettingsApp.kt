@@ -41,6 +41,7 @@ import sh.hnet.launcher.ui.settings.AppLicenseScreen
 import sh.hnet.launcher.ui.settings.DrawerSettingsScreen
 import sh.hnet.launcher.ui.settings.HomeSettingsScreen
 import sh.hnet.launcher.ui.settings.HiddenAppsScreen
+import sh.hnet.launcher.ui.settings.PrivateSpaceScreen
 import sh.hnet.launcher.ui.settings.HideAppScreen
 import sh.hnet.launcher.ui.hidden.rememberHideApp
 import sh.hnet.launcher.ui.settings.IconSettingsScreen
@@ -111,6 +112,7 @@ fun SettingsApp(onClose: () -> Unit) {
                             onOpenHome = { open(Screen.SettingsHome) },
                             onOpenIcons = { open(Screen.SettingsIcons) },
                             onOpenHidden = { open(Screen.SettingsHidden) },
+                            onOpenPrivateSpace = { open(Screen.SettingsPrivateSpace) },
                             onOpenLanguage = { open(Screen.SettingsLanguage) },
                             onOpenReset = { open(Screen.SettingsReset) },
                             onOpenAbout = { open(Screen.SettingsAbout) },
@@ -126,6 +128,7 @@ fun SettingsApp(onClose: () -> Unit) {
                             back()
                         })
                     }
+                    entry<Screen.SettingsPrivateSpace> { PrivateSpaceScreen(onBack = back) }
                     entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
                     entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
                     entry<Screen.SettingsAbout> {

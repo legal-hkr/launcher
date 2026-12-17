@@ -146,7 +146,9 @@ class PinRequestActivity : ComponentActivity() {
         }
     }
 
-    private fun profileOf(user: android.os.UserHandle): Profile? = app.apps.apps.value.users.entries.firstOrNull { it.value == user }?.key
+    /** The profile of [user]; none for the private space – nothing of it goes to the home screen (LOGIKA §18.6). */
+    private fun profileOf(user: android.os.UserHandle): Profile? =
+        app.apps.apps.value.users.entries.firstOrNull { it.value == user }?.key?.takeIf { it != Profile.PRIVATE }
 
     /** Add (SPEC §11.7): a shortcut is accepted at once; a widget is bound first (accepting binds nothing), then accepted. */
     private fun add(request: LauncherApps.PinItemRequest, pin: Pin, then: () -> Unit) {

@@ -25,11 +25,11 @@ import sh.hnet.launcher.ui.components.SettingsPage
  * The Settings root, the bottom page of the settings' activity (SPEC §15.1). First, when another app is the home
  * screen, the family's problem card with the role request (SPEC §15.3, the family's neutral card with one action
  * rather than the SPEC's error card with two: a request without a dialog opens the system's page by itself). Then
- * Appearance (Home screen, Icons, App drawer), App (Default home screen, Language), Data
+ * Appearance (Home screen, Icons, App drawer), Privacy (Hidden apps, Private space), App (Default home screen, Language), Data
  * (Reset) and About on its own.
  */
 @Composable
-fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome: () -> Unit, onOpenIcons: () -> Unit, onOpenHidden: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
+fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome: () -> Unit, onOpenIcons: () -> Unit, onOpenHidden: () -> Unit, onOpenPrivateSpace: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as LauncherApplication
     val version = BuildConfig.VERSION_NAME.removePrefix("v")
@@ -47,6 +47,7 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome:
     val appList by app.apps.apps.collectAsStateWithLifecycle()
     val grid = layout?.let { LayoutOps.grid(it) }
     val searchField by app.preferences.searchField.collectAsStateWithLifecycle(true)
+    val privateShown = rememberPrivateSpaceShown(home)
     SettingsPage(title = stringResource(R.string.title_settings), onBack = onBack) {
         if (!home) {
             ProblemCard(R.drawable.ic_home, stringResource(R.string.title_not_home), stringResource(R.string.desc_not_home), action = stringResource(R.string.button_set), onAction = askRole)
@@ -71,6 +72,9 @@ fun SettingsRootScreen(onBack: () -> Unit, onOpenDrawer: () -> Unit, onOpenHome:
                 // As the list counts them: installed apps (an entry of an app not installed waits for it)
                 val count = layout?.hidden?.count { hidden -> appList.apps[hidden.profile].orEmpty().any { it.key.packageName == hidden.packageName } } ?: 0
                 SettingsNavigationRow(shapes, R.drawable.ic_visibility_off, stringResource(R.string.title_hidden_apps), pluralStringResource(R.plurals.plural_apps, count, count), onClick = onOpenHidden)
+            }
+            if (privateShown) {
+                row { shapes -> PrivateSpaceRow(shapes, home, onOpen = onOpenPrivateSpace) }
             }
         }
         SettingsGroup(stringResource(R.string.title_settings_group_app)) {

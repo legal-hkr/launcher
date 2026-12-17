@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
+import sh.hnet.launcher.apps.Profile
 import sh.hnet.launcher.apps.ShortcutEntry
 import sh.hnet.launcher.ui.components.ShortcutIcon
 
@@ -113,7 +114,10 @@ fun AppMenu(
     LaunchedEffect(expanded) { if (expanded) lifted = false }
     // Fading out under the lifted shortcut, not vanishing
     val presence by animateFloatAsState(if (lifted) 0f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "menu")
-    if (expanded) LaunchedEffect(entry.key) { widgets = actions.hasWidgets(entry) }
+    // A private space app (LOGIKA §18.6): nothing of it goes to the home screen – no widgets, no Add to home screen, its
+    // shortcuts only opened, never dragged out; and no Hide (the space itself hides it)
+    val inPrivateSpace = entry.key.profile == Profile.PRIVATE
+    if (expanded && !inPrivateSpace) LaunchedEffect(entry.key) { widgets = actions.hasWidgets(entry) }
     DropdownMenuPopup(
         expanded = expanded,
         onDismissRequest = { if (!lifted) onDismiss() },
@@ -143,7 +147,7 @@ fun AppMenu(
                                 onDismiss()
                                 actions.openShortcut(shortcut, bounds)
                             },
-                            modifier = Modifier.holdToDrag(
+                            modifier = if (inPrivateSpace) Modifier else Modifier.holdToDrag(
                                 key = shortcut.key,
                                 onLift = { lifted = true },
                                 onStart = { _, _, _ ->
@@ -164,7 +168,17 @@ fun AppMenu(
                             ),
                         )
                     }
-                    1 -> {
+                    1 -> if (inPrivateSpace) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.menu_app_info), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_info), contentDescription = null, modifier = Modifier.size(24.dp)) },
+                            shape = MenuDefaults.itemShape(0, 1).shape,
+                            onClick = {
+                                onDismiss()
+                                actions.appInfo(entry, bounds)
+                            },
+                        )
+                    } else {
                         // Widgets (when it has any), App info, Hide, then Remove or Add to home screen
                         val count = if (widgets) 4 else 3
                         val first = if (widgets) 1 else 0

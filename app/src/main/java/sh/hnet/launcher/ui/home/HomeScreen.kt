@@ -3,6 +3,7 @@ package sh.hnet.launcher.ui.home
 import sh.hnet.launcher.ui.components.LocalIconStates
 import sh.hnet.launcher.ui.components.LocalDrawerThemedIcons
 import sh.hnet.launcher.ui.components.LocalThemedIcons
+import sh.hnet.launcher.ui.components.LocalNotificationDots
 import sh.hnet.launcher.GridChoice
 import kotlinx.coroutines.yield
 import androidx.compose.ui.semantics.contentDescription
@@ -162,6 +163,12 @@ import sh.hnet.launcher.widgets.WidgetOutcome
 import sh.hnet.launcher.R
 import sh.hnet.launcher.apps.AppEntry
 import sh.hnet.launcher.apps.Profile
+import android.content.IntentSender
+import sh.hnet.launcher.apps.startInFront
+import androidx.compose.ui.platform.LocalConfiguration
+import sh.hnet.launcher.apps.DrawerOrder
+import sh.hnet.launcher.apps.PrivateState
+import sh.hnet.launcher.ui.drawer.PrivateSpaceTile
 import sh.hnet.launcher.ui.components.ErrorDetails
 import sh.hnet.launcher.ui.components.ErrorDetailsDialog
 import sh.hnet.launcher.ui.components.reportFailure
@@ -239,6 +246,13 @@ fun HomeScreen(
     val widgetFrame = remember { WidgetFrame() }
     fun openFolderAt(folder: FolderItem, bounds: Rect, docked: Boolean, drawerProfile: Profile? = null) {
         openFolder = OpenFolder(folder.id, bounds, docked, drawerProfile)
+        scope.launch { folderProgress.animateTo(1f, folderSpec) }
+    }
+    // The private space's tile tapped while locked (LOGIKA §18.3, [D9]): its panel opens once the space is unlocked,
+    // growing from where the tile was; forgotten when the drawer closes
+    var privatePending by remember { mutableStateOf<Rect?>(null) }
+    fun openPrivateSpace(bounds: Rect) {
+        openFolder = OpenFolder.privateSpace(bounds)
         scope.launch { folderProgress.animateTo(1f, folderSpec) }
     }
     fun closeFolder() {
@@ -355,6 +369,7 @@ fun HomeScreen(
                     folderProgress.snapTo(0f)
                 }
                 resetWhenHidden = false
+                privatePending = null
                 // Nothing typed is kept (SPEC §9.6)
                 query.clearText()
                 drawer.mode = SheetMode.DRAWER
@@ -751,6 +766,50 @@ fun HomeScreen(
         } catch (e: SecurityException) {
             // Not the home app (the system allows it to the default launcher only)
             failed(couldNotPause, e)
+        }
+    }
+
+    // The private space (LOGIKA §18): its tile in the drawer, its panel, locking and unlocking
+    val privateSpace = appList.privateSpace
+    val couldNotChangePrivate = stringResource(R.string.error_private_not_changed)
+    val couldNotOpenPrivateSettings = stringResource(R.string.error_private_settings_not_opened)
+    val couldNotOpenStore = stringResource(R.string.error_store_not_opened)
+    val setPrivateLocked: (Boolean) -> Unit = { lock ->
+        try {
+            // Unlocking, the system asks for the lock itself and tells the launcher nothing of it; the profile's
+            // broadcasts bring the new state (LOGIKA §18.2)
+            app.apps.setPaused(Profile.PRIVATE, lock)
+        } catch (e: SecurityException) {
+            // Not the default home app in front (the system allows it to that one only)
+            privatePending = null
+            failed(couldNotChangePrivate, e)
+        }
+    }
+    val tapPrivateSpace: (Rect) -> Unit = { bounds ->
+        when (privateSpace?.state) {
+            PrivateState.LOCKED -> {
+                privatePending = bounds
+                setPrivateLocked(false)
+            }
+            PrivateState.UNLOCKED -> openPrivateSpace(bounds)
+            // Unlocking: it opens by itself once ready, when it was asked from here
+            else -> Unit
+        }
+    }
+    // Unlocked after a tap on its tile: the panel opens (LOGIKA §18.3, [D9])
+    LaunchedEffect(privateSpace?.state) {
+        val bounds = privatePending
+        if (privateSpace?.state == PrivateState.UNLOCKED && bounds != null) {
+            privatePending = null
+            if (drawer.isOpen && openFolder == null) openPrivateSpace(bounds)
+        }
+    }
+    // The system's pages for the space are handed over as intent senders: started from here, the launcher in front
+    val sendToSystem: (IntentSender, String) -> Unit = { sender, failure ->
+        try {
+            startInFront(context, sender)
+        } catch (e: IntentSender.SendIntentException) {
+            failed(failure, e)
         }
     }
 
@@ -1342,7 +1401,7 @@ fun HomeScreen(
 
         // The sheet stays while an app dragged from it is still held: the gesture lives in its cell
         if (drawer.isOpen || drag.drag?.let { it.source == DragSource.DRAWER || it.inSheet } == true) {
-            // Private Space comes with stage 5, as a tile of its own; hidden apps never show (SPEC §13.1)
+            // Private Space has a tile of its own (its apps only in its panel, LOGIKA §18.3); hidden apps never show (SPEC §13.1)
             val drawerApps = remember(appList, hiddenApps) {
                 (appList.apps - Profile.PRIVATE).mapValues { (_, list) -> list.filter { (it.key.packageName to it.key.profile) !in hiddenApps } }
             }
@@ -1379,7 +1438,7 @@ fun HomeScreen(
                         drawer = drawer,
                         columns = columns,
                         query = query,
-                        // Private Space comes with stage 5, as a tile of its own
+                        // Private Space as a tile of its own (below)
                         apps = drawerApps,
                         // Under a drawer folder's panel the sheet blurs as the home screen does under a folder
                         modifier = Modifier.graphicsLayer {
@@ -1407,6 +1466,14 @@ fun HomeScreen(
                             shift * (1f - drawer.progress)
                         },
                         onFieldPlaced = { risingField.inField = it },
+                        // Its entry hidden in the system's settings: no tile while it is locked, as Launcher3
+                        // (`PrivateProfileManager.isPrivateSpaceHidden`; the system's switch says it hides at the next
+                        // lock, owner, 17 Dec 2026) – search finds it then (stage 5b)
+                        privateSpace = privateSpace?.takeIf { !(it.entryHidden && it.state == PrivateState.LOCKED) }?.let { space ->
+                            val dots = LocalNotificationDots.current
+                            val dot = space.state == PrivateState.UNLOCKED && dots.any(appList.of(Profile.PRIVATE))
+                            PrivateSpaceTile(space.state, dot, onTap = tapPrivateSpace)
+                        },
                         defaultsCard = defaultsCard?.let { card ->
                             {
                                 DefaultsCardView(
@@ -1421,8 +1488,44 @@ fun HomeScreen(
             }
         }
 
+        // The private space's panel over the drawer (LOGIKA §18.4); gone when the space locks or goes
+        openFolder?.takeIf { it.privateSpace }?.let { open ->
+            if (privateSpace?.state != PrivateState.UNLOCKED) {
+                LaunchedEffect(open) {
+                    folderProgress.snapTo(0f)
+                    folderBack = 0f
+                    openFolder = null
+                }
+            } else {
+                val locale = LocalConfiguration.current.locales[0]
+                val order = remember(locale) { DrawerOrder(locale) }
+                val privateApps = remember(appList, order) { order.sorted(appList.of(Profile.PRIVATE), label = { it.label }, tieBreak = { it.key.component }) }
+                // Asked once per opening: the system makes a pending intent for each
+                val settings = remember(open) { app.apps.privateSpaceSettings() }
+                val store = remember(open) { app.apps.privateSpaceStore() }
+                CompositionLocalProvider(LocalAppActions provides appActions, LocalOpenMenus provides menus, LocalDragController provides dragController, LocalThemedIcons provides LocalDrawerThemedIcons.current, LocalLabelSize provides labelSize) {
+                    PrivateSpacePanel(
+                        open = open,
+                        progress = { folderProgress.value },
+                        back = folderBack,
+                        blur = blur,
+                        iconSize = iconSize,
+                        bottomLimit = windowInfo.containerSize.height.toFloat(),
+                        apps = privateApps,
+                        onOpen = { entry, bounds -> openApp(entry, bounds, false) },
+                        onSettings = settings?.let { sender -> { sendToSystem(sender, couldNotOpenPrivateSettings) } },
+                        onInstall = store?.let { sender -> { sendToSystem(sender, couldNotOpenStore) } },
+                        onLock = {
+                            closeFolder()
+                            setPrivateLocked(true)
+                        },
+                        onClose = ::closeFolder,
+                    )
+                }
+            }
+        }
         // The open folder over the home screen (SPEC §8.3); gone when it dissolved (one app left)
-        openFolder?.let { open ->
+        openFolder?.takeIf { !it.privateSpace }?.let { open ->
             val folder = layout?.let { current -> open.drawer?.let { LayoutOps.drawerFolder(current, it, open.id) } ?: LayoutOps.folder(current, open.id) }
             if (folder == null) {
                 if (drag.drag?.source != DragSource.FOLDER && drag.drag?.source != DragSource.MENU) {

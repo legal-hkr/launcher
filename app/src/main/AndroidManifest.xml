@@ -15,6 +15,9 @@
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+    <!-- Private Space (stage 5, LOGIKA §18.1): the system shows the hidden profile only to the default home app holding
+         it; a normal permission, granted at install -->
+    <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
 
     <!-- What the launcher asks the system for by intent (LOGIKA §2), kept beside QUERY_ALL_PACKAGES (stage 6c), which makes every package visible anyway: every app with a launcher icon, and the browsers –
          the default one takes what is typed in the search field (SPEC §9.6). -->

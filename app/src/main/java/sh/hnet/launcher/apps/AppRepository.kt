@@ -15,6 +15,8 @@ import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.LauncherUserInfo
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.net.Uri
@@ -131,6 +133,42 @@ const val QUEUED = -1f
 /** The launcher's pinned shortcuts by key, and the profiles whose answer they are. */
 class PinnedShortcuts(val found: Map<ShortcutKey, ShortcutEntry>, val answered: Set<Profile>)
 
+/**
+ * Starts what the system handed over as an intent sender (the private space's settings and store, LOGIKA §18.4) from
+ * [context], an activity in front: on Android 16+ the sender's start is allowed as the launcher is visible.
+ */
+fun startInFront(context: Context, sender: IntentSender) {
+    val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+        ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE).toBundle()
+    } else {
+        null
+    }
+    context.startIntentSender(sender, null, 0, 0, 0, options)
+}
+
+/** Private Space's state as the launcher shows it (LOGIKA §18.2). */
+enum class PrivateState { LOCKED, UNLOCKING, UNLOCKED }
+
+/**
+ * The private space (LOGIKA §18): [locked] while its profile is in quiet mode; [ready] once it is unlocked and its apps
+ * were read with it (until then, after the system lifted the quiet mode, it is unlocking); [entryHidden] when the
+ * system's "Hide private space" is on (no tile in the drawer).
+ */
+data class PrivateSpace(val user: UserHandle, val locked: Boolean, val ready: Boolean, val entryHidden: Boolean) {
+    val state: PrivateState get() = privateStateOf(locked, ready)
+}
+
+/**
+ * The state shown for a space [locked] (in quiet mode) or not, [ready] (unlocked, its apps read) or not: the system's
+ * credential screen leaves it locked until the system lifts the quiet mode ([D7]), so the launcher shows no
+ * unlocking while that screen is up.
+ */
+fun privateStateOf(locked: Boolean, ready: Boolean): PrivateState = when {
+    locked -> PrivateState.LOCKED
+    !ready -> PrivateState.UNLOCKING
+    else -> PrivateState.UNLOCKED
+}
+
 /** Every profile's apps; [loaded] is false until the first load is done (the drawer shows nothing rather than an empty list). */
 data class AppList(
     val loaded: Boolean = false,
@@ -138,6 +176,8 @@ data class AppList(
     val apps: Map<Profile, List<AppEntry>> = emptyMap(),
     /** Profiles that are paused (quiet mode): a paused work profile, a locked Private Space. */
     val paused: Set<Profile> = emptySet(),
+    /** The private space, null when there is none or the system doesn't show it to the launcher (LOGIKA §18.1). */
+    val privateSpace: PrivateSpace? = null,
 ) {
     fun of(profile: Profile): List<AppEntry> = apps[profile].orEmpty()
 
@@ -456,7 +496,11 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         val kept = _apps.value.apps
         val apps = users.mapValues { (profile, user) -> withUnavailable(load(null, user, profile, before), kept[profile].orEmpty(), user) }
         val paused = users.filter { (profile, user) -> profile != Profile.MAIN && userManager.isQuietModeEnabled(user) }.keys
-        _apps.value = AppList(loaded = true, users = users, apps = apps, paused = paused)
+        val privateSpace = users[Profile.PRIVATE]?.let { user ->
+            // Its apps were read just now: once the profile is unlocked, they are the ones it shows
+            PrivateSpace(user, locked = Profile.PRIVATE in paused, ready = userManager.isUserUnlocked(user), entryHidden = entryHidden(user))
+        }
+        _apps.value = AppList(loaded = true, users = users, apps = apps, paused = paused, privateSpace = privateSpace)
         // The installs' profiles follow the profiles
         readSessions()
         _browser.value = resolveBrowser()
@@ -576,6 +620,43 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
         event?.let { make ->
             val made = make(profile)
             _events.emit(if (wasArchived && made is PackageEvent.Installed) PackageEvent.Unarchived(packageName, profile) else made)
+        }
+    }
+
+    /**
+     * Whether the system's "Hide private space" is on: then the space has no tile in the drawer (LOGIKA §18.3). Told
+     * to launchers from Android 16; on Android 15 the tile shows.
+     */
+    private fun entryHidden(user: UserHandle): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return false
+        return try {
+            launcherApps.getLauncherUserInfo(user)?.userConfig?.getBoolean(LauncherUserInfo.PRIVATE_SPACE_ENTRYPOINT_HIDDEN, false) == true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    /**
+     * The system's page for the private space (LOGIKA §18.8), which sets one up when there is none; null when the
+     * system doesn't let the launcher open it (not the default home app), and on Android 15, which has no such page
+     * for launchers.
+     */
+    fun privateSpaceSettings(): IntentSender? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return null
+        return try {
+            launcherApps.privateSpaceSettingsIntent
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    /** The app store of the private space (its Install tile, LOGIKA §18.4), when there is one. */
+    fun privateSpaceStore(): IntentSender? {
+        val user = _apps.value.privateSpace?.user ?: return null
+        return try {
+            launcherApps.getAppMarketActivityIntent(null, user)
+        } catch (_: SecurityException) {
+            null
         }
     }
 
@@ -787,6 +868,9 @@ class AppRepository(private val context: Context, private val scope: CoroutineSc
             }
         }
         override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<ShortcutInfo>, user: UserHandle) { shortcutsChanged() }
+
+        // The system's "Hide private space" changed (LOGIKA §18.3)
+        override fun onUserConfigChanged(userInfo: LauncherUserInfo) { reloadAll() }
     }
 
     private val profileReceiver = object : BroadcastReceiver() {

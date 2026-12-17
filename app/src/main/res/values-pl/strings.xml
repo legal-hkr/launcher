@@ -67,6 +67,9 @@
     <string name="error_app_info_not_opened">Nie udało się otworzyć informacji o aplikacji.</string>
     <string name="error_uninstall_not_opened">Nie udało się otworzyć odinstalowywania.</string>
     <string name="error_work_not_changed">Nie udało się wstrzymać ani wznowić aplikacji służbowych.</string>
+    <string name="error_private_not_changed">Nie udało się zablokować ani odblokować przestrzeni prywatnej.</string>
+    <string name="error_private_settings_not_opened">Nie udało się otworzyć ustawień przestrzeni prywatnej.</string>
+    <string name="error_store_not_opened">Nie udało się otworzyć sklepu z aplikacjami.</string>
 
     <!-- Settings: home role, appearance, App drawer -->
     <string name="title_not_home">Inna aplikacja jest ekranem głównym</string>
@@ -207,4 +210,23 @@
     <string name="desc_dots_no_access">Bez niego nie ma kropek. Przyznaj go w ustawieniach systemu.</string>
     <string name="label_now">teraz</string>
     <string name="msg_sd_unavailable">Karta SD z tą aplikacją jest niedostępna.</string>
+
+    <!-- Private space (stage 5, SPEC §14, LOGIKA §18) -->
+    <string name="label_private_space">Przestrzeń prywatna</string>
+    <string name="label_private_tile">Prywatne</string>
+    <string name="label_install">Instaluj</string>
+    <string name="desc_private_install">Aplikacje dodane tutaj są instalowane od nowa, bez danych z profilu głównego.</string>
+    <string name="button_lock">Zablokuj</string>
+    <string name="desc_private_space">Przestrzeń prywatna to osobny profil Androida z własnymi aplikacjami, danymi i kontami. Zabezpiecza ją blokada ekranu albo osobna blokada.</string>
+    <string name="title_private_setup">Skonfiguruj przestrzeń prywatną</string>
+    <string name="label_system_settings">Ustawienia systemu</string>
+    <string name="title_private_state">Stan</string>
+    <string name="label_locked">Zablokowana</string>
+    <string name="label_unlocked">Odblokowana</string>
+    <string name="label_private_not_set_up">Nieskonfigurowana</string>
+    <string name="title_private_entry">Kafelek w szufladzie</string>
+    <string name="desc_private_entry_hidden">Ukryty w ustawieniach systemu, gdy przestrzeń jest zablokowana. Pojawia się po wpisaniu nazwy w polu wyszukiwania.</string>
+    <string name="desc_private_entry_shown">Widoczny</string>
+    <string name="title_private_settings">Ustawienia przestrzeni prywatnej</string>
+    <string name="desc_private_needs_home">Wymaga ustawienia jako domyślny ekran główny</string>
 </resources>

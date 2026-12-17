@@ -56,6 +56,19 @@ import kotlin.math.cos
 import kotlin.math.PI
 import androidx.compose.ui.unit.IntOffset
 import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.Morph
+import androidx.compose.material3.toPath as morphPath
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import sh.hnet.launcher.apps.PrivateState
 import sh.hnet.launcher.IconShape
 import sh.hnet.launcher.LauncherApplication
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -570,4 +583,61 @@ fun FolderIcon(previews: List<AppEntry>, size: Dp, modifier: Modifier = Modifier
         // A folder with themed icons is themed itself
         NotificationDot(dot, size, ring = !LocalThemedIcons.current)
     }
+}
+
+/**
+ * The private space's tile icon (SPEC §14.2–14.3, LOGIKA §18.3): a folder's plate in the launcher's shape with a lock,
+ * no previews. Unlocking, the lock gives way to M3's loading indicator; unlocked, the plate turns
+ * `primaryContainer` and its shape morphs into a square, with the lock open. [dot]: one of its apps has one.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun PrivateSpaceIcon(state: PrivateState, size: Dp, modifier: Modifier = Modifier, dot: Boolean = false) {
+    val icons = iconCache()
+    val sizePx = with(LocalDensity.current) { size.roundToPx() }
+    val polygon = iconShapePolygon
+    val unlocked = state == PrivateState.UNLOCKED
+    val morph = remember(polygon) { Morph(polygon, MaterialShapes.Square) }
+    val progress by animateFloatAsState(if (unlocked) 1f else 0f, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "privateShape")
+    // The shadow of the shape it is nearer to
+    val shadow = remember(polygon, sizePx, progress < 0.5f) { icons.shadow(if (progress < 0.5f) polygon else MaterialShapes.Square, sizePx) }
+    val container by animateColorAsState(if (unlocked) MaterialTheme.colorScheme.primaryContainer else folderColor(), MaterialTheme.motionScheme.defaultEffectsSpec(), label = "privatePlate")
+    val content by animateColorAsState(if (unlocked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.motionScheme.defaultEffectsSpec(), label = "privateMark")
+    Box(modifier.size(size)) {
+        Box(
+            Modifier
+                .size(size)
+                .drawBehind { drawImage(shadow.image, topLeft = Offset(-shadow.padding.toFloat(), -shadow.padding.toFloat())) }
+                .clip(MorphShape(morph, progress))
+                .background(container),
+            contentAlignment = Alignment.Center,
+        ) {
+            Crossfade(state == PrivateState.UNLOCKING, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(), label = "privateMark") { unlocking ->
+                if (unlocking) {
+                    LoadingIndicator(color = content, modifier = Modifier.size(size * PRIVATE_MARK))
+                } else {
+                    Icon(painterResource(if (unlocked) R.drawable.ic_lock_open else R.drawable.ic_lock), contentDescription = null, tint = content, modifier = Modifier.size(size * PRIVATE_MARK))
+                }
+            }
+        }
+        NotificationDot(dot, size, ring = !LocalThemedIcons.current)
+    }
+}
+
+/** The lock's size on the private space's tile, as a fraction of the icon (SPEC §14.2: 26 dp on a 56 dp icon). */
+private const val PRIVATE_MARK = 26f / 56f
+
+/** [morph] at [progress] as a shape, scaled to the size it clips and centered in it, as M3's `RoundedPolygon.toShape`. */
+private class MorphShape(private val morph: Morph, private val progress: Float) : Shape {
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = morph.morphPath(progress)
+        path.transform(Matrix().apply { scale(x = size.width, y = size.height) })
+        path.translate(size.center - path.getBounds().center)
+        return Outline.Generic(path)
+    }
+
+    override fun equals(other: Any?) = other is MorphShape && other.morph === morph && other.progress == progress
+
+    override fun hashCode() = 31 * morph.hashCode() + progress.hashCode()
 }

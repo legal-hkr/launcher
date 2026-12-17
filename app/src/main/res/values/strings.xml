@@ -69,6 +69,9 @@
     <string name="error_app_info_not_opened">Couldn’t open the app info.</string>
     <string name="error_uninstall_not_opened">Couldn’t open uninstalling.</string>
     <string name="error_work_not_changed">Couldn’t pause or resume the work apps.</string>
+    <string name="error_private_not_changed">Couldn’t lock or unlock the private space.</string>
+    <string name="error_private_settings_not_opened">Couldn’t open the private space’s settings.</string>
+    <string name="error_store_not_opened">Couldn’t open the app store.</string>
 
     <!-- Settings: home role, appearance, App drawer -->
     <string name="title_not_home">Another app is the home screen</string>
@@ -208,4 +211,23 @@
     <string name="desc_dots_no_access">Without it, no dots appear. Grant it in the system settings.</string>
     <string name="label_now">now</string>
     <string name="msg_sd_unavailable">The SD card with this app isn’t available.</string>
+
+    <!-- Private space (stage 5, SPEC §14, LOGIKA §18) -->
+    <string name="label_private_space">Private space</string>
+    <string name="label_private_tile">Private</string>
+    <string name="label_install">Install</string>
+    <string name="desc_private_install">Apps added here are installed again, without data from the main profile.</string>
+    <string name="button_lock">Lock</string>
+    <string name="desc_private_space">Private space is a separate Android profile with its own apps, data and accounts. It’s protected by the screen lock or a separate one.</string>
+    <string name="title_private_setup">Set up private space</string>
+    <string name="label_system_settings">System settings</string>
+    <string name="title_private_state">State</string>
+    <string name="label_locked">Locked</string>
+    <string name="label_unlocked">Unlocked</string>
+    <string name="label_private_not_set_up">Not set up</string>
+    <string name="title_private_entry">Tile in the app drawer</string>
+    <string name="desc_private_entry_hidden">Hidden in system settings while it’s locked. It appears when you type its name in search.</string>
+    <string name="desc_private_entry_shown">Shown</string>
+    <string name="title_private_settings">Private space settings</string>
+    <string name="desc_private_needs_home">Requires setting as the default home screen</string>
 </resources>
