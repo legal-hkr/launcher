@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ホーム画面</string>
+
+    <!-- Common -->
+    <string name="button_cancel">キャンセル</string>
+    <string name="button_close">閉じる</string>
+    <string name="button_copy">コピー</string>
+    <string name="button_restore">復元</string>
+    <string name="content_description_back">戻る</string>
+    <string name="msg_copied">コピーしました</string>
+    <string name="msg_no_browser">リンクを開くアプリがありません</string>
+
+    <!-- Home screen -->
+    <string name="hint_search">検索</string>
+    <string name="error_app_not_opened">アプリを開けませんでした。</string>
+    <string name="button_show">表示</string>
+
+    <!-- Pages and dock -->
+    <string name="menu_add_to_home">ホーム画面に追加</string>
+    <string name="menu_remove">削除</string>
+    <string name="menu_wallpaper">壁紙</string>
+    <string name="msg_removed_from_home">ホーム画面から削除しました: %1$s</string>
+    <string name="msg_added_to_home">ホーム画面の %1$d ページ目に追加しました</string>
+    <string name="button_undo">元に戻す</string>
+    <string name="content_description_page">%1$d / %2$d ページ</string>
+    <string name="label_target_remove">削除</string>
+    <string name="label_target_info">アプリ情報</string>
+    <string name="label_target_uninstall">アンインストール</string>
+    <string name="label_no_room">空きがありません</string>
+    <string name="menu_edit_home">ホーム画面を編集</string>
+    <string name="error_wallpaper_not_opened">壁紙の選択画面を開けませんでした。</string>
+    <string name="error_layout_unreadable">ホーム画面のレイアウトを読み込めませんでした。ファイルは別に保管し、初期レイアウトを表示しています。</string>
+
+    <!-- Folders -->
+    <string name="hint_folder_name">フォルダに名前を付ける</string>
+    <string name="label_folder_name">フォルダ名</string>
+    <string name="content_description_folder">フォルダ: %1$s、アプリ: %2$d</string>
+    <string name="msg_folder_removed">フォルダを削除しました: %1$s</string>
+    <string name="msg_folder_removed_unnamed">フォルダを削除しました</string>
+
+    <!-- App drawer -->
+    <string name="label_recent">最近開いたアプリ</string>
+    <string name="hint_search_apps">アプリを検索</string>
+    <string name="content_description_clear">クリア</string>
+
+    <!-- Search -->
+    <string name="title_section_internet">インターネット</string>
+    <string name="title_section_apps">アプリ</string>
+    <string name="title_section_shortcuts">ショートカット</string>
+    <string name="label_web_search">「%1$s」を検索</string>
+    <string name="label_web_open">%1$s を開く</string>
+    <!-- The search engine and, in parentheses, the browser that opens its results: "DuckDuckGo (Vanadium)" -->
+    <string name="msg_no_results">「%1$s」に一致するアプリやショートカットはありません。</string>
+    <string name="error_shortcut_not_opened">ショートカットを開けませんでした。</string>
+    <string name="error_browser_not_opened">ブラウザを開けませんでした。</string>
+
+    <!-- App drawer -->
+    <string name="label_personal">個人用</string>
+    <string name="label_work">仕事用</string>
+    <string name="button_pause_work">仕事用アプリを一時停止</string>
+    <string name="button_resume_work">再開</string>
+    <string name="msg_work_paused">仕事用アプリは一時停止中で、通知は届きません。</string>
+
+    <!-- App menu -->
+    <string name="menu_app_info">アプリ情報</string>
+    <string name="menu_uninstall">アンインストール</string>
+    <string name="error_app_info_not_opened">アプリ情報を開けませんでした。</string>
+    <string name="error_uninstall_not_opened">アンインストール画面を開けませんでした。</string>
+    <string name="error_work_not_changed">仕事用アプリを一時停止または再開できませんでした。</string>
+    <string name="error_private_not_changed">プライベート スペースをロックまたはロック解除できませんでした。</string>
+    <string name="error_private_settings_not_opened">プライベート スペースの設定を開けませんでした。</string>
+    <string name="error_store_not_opened">アプリストアを開けませんでした。</string>
+
+    <!-- Settings: home role, appearance, App drawer -->
+    <string name="title_not_home">別のアプリがホーム画面になっています</string>
+    <string name="desc_not_home">ホームボタンで別のアプリが開きます。アプリのショートカット、他のアプリからの追加、仕事用アプリの一時停止は機能しません。</string>
+    <string name="button_set">設定</string>
+    <string name="title_default_home">デフォルトのホーム画面</string>
+    <string name="label_this_app">このアプリ</string>
+    <string name="label_another_app">別のアプリ</string>
+    <string name="title_group_appearance">デザイン</string>
+    <string name="title_app_drawer">アプリドロワー</string>
+    <string name="title_recent">最近開いたアプリ</string>
+    <string name="desc_recent">上部に 4 つのアプリを 1 列で表示します。オフにすると履歴が消去されます。</string>
+    <string name="title_keyboard_drawer">すぐにキーボードを表示</string>
+    <string name="desc_keyboard_drawer">スワイプでドロワーを開いたとき</string>
+
+    <!-- Settings -->
+    <string name="title_settings">設定</string>
+    <string name="title_settings_group_app">アプリ</string>
+    <string name="title_settings_group_data">データ</string>
+
+    <!-- Settings › Language -->
+    <string name="title_settings_language">言語</string>
+    <string name="language_system_default">システムのデフォルト</string>
+
+    <!-- Settings › Reset -->
+    <string name="title_settings_reset">リセット</string>
+    <string name="desc_settings_reset_row">デフォルトの設定に戻す</string>
+    <string name="desc_settings_reset">すべての設定がデフォルトに戻り、アプリはシステムの言語で表示されます。ホーム画面のレイアウトは変更されません。</string>
+    <string name="button_restore_defaults">デフォルトに戻す</string>
+    <string name="title_confirm_restore_defaults">デフォルトに戻しますか？</string>
+    <string name="msg_confirm_restore_defaults">すべての設定がデフォルトに戻り、アプリはシステムの言語で表示されます。</string>
+    <string name="msg_defaults_restored">デフォルトの設定に戻しました</string>
+
+    <!-- Settings › About -->
+    <string name="title_settings_about">このアプリについて</string>
+    <string name="label_version_value">バージョン %s</string>
+    <string name="whats_new_title">新機能</string>
+    <string name="whats_new_badge">NEW</string>
+    <plurals name="whats_new_row_supporting">
+        <item quantity="other">バージョン %1$s、%2$d 件の変更</item>
+    </plurals>
+    <string name="whats_new_updated_snackbar">バージョン %1$s に更新しました</string>
+    <string name="title_about_license">ライセンス</string>
+    <string name="msg_license_english_only">法的拘束力を持つのは英語の原文のみです。</string>
+    <string name="label_licenses">オープンソース ライセンス</string>
+    <string name="desc_licenses">このアプリで使用しているオープンソース コンポーネント</string>
+    <string name="title_about_source">ソースコード</string>
+    <string name="msg_about_privacy">このアプリはインターネットにアクセスしません。ホーム画面のレイアウトと設定はスマートフォン内に留まります。アカウント、分析、その他のサービスはありません。</string>
+    <string name="title_home_screen">ホーム画面</string>
+    <string name="desc_home_screen_summary">グリッド %1$d × %2$d、検索</string>
+    <string name="desc_home_screen_summary_no_search">グリッド %1$d × %2$d</string>
+    <string name="title_icons">アイコン</string>
+    <string name="desc_icons_shape">形: %1$s</string>
+    <string name="title_group_layout">レイアウト</string>
+    <string name="title_group_behavior">動作</string>
+    <string name="title_labels">ラベル</string>
+    <string name="title_two_line_labels">ラベルを 2 行で表示</string>
+    <string name="title_search_field">検索バー</string>
+    <string name="desc_search_field">インターネット、アプリ、ショートカット</string>
+    <string name="title_search_engine">検索エンジン</string>
+    <string name="label_engine_browser">ブラウザの設定</string>
+    <string name="title_web_search_unavailable">インターネット検索 – 利用不可</string>
+    <string name="desc_web_search_unavailable">デフォルトのブラウザが検索を受け付けません。アプリとショートカットのみを検索します。</string>
+    <string name="desc_web_search_no_browser">デフォルトのブラウザがありません。アプリとショートカットのみを検索します。</string>
+    <string name="title_new_apps">新しいアプリをホーム画面に追加</string>
+    <string name="title_wallpaper_scroll">ページに合わせて壁紙を動かす</string>
+    <string name="title_swipe_down">下にスワイプ</string>
+    <string name="desc_swipe_down_search">検索を開きます</string>
+    <string name="title_reset_layout">レイアウトをリセット</string>
+    <string name="title_reset_layout_dialog">レイアウトをリセットしますか？</string>
+    <string name="desc_reset_layout">ページとドックが初期レイアウトに戻ります。ウィジェットは削除されます。</string>
+    <string name="button_reset">リセット</string>
+    <string name="title_shape">形</string>
+    <string name="label_shape_circle">円</string>
+    <string name="label_shape_pixel_circle">ピクセル</string>
+    <string name="label_shape_square">四角</string>
+    <string name="label_shape_slanted">斜め</string>
+    <string name="menu_widgets">ウィジェット</string>
+    <string name="title_widgets">ウィジェット</string>
+    <string name="hint_search_widgets">ウィジェットを検索</string>
+    <string name="desc_widget_bind_note">各アプリの最初のウィジェットを追加するとき、Android が許可を求めます。「常に許可」をオンにすると、次回からは確認されません。</string>
+    <plurals name="plural_widgets">
+        <item quantity="other">%d 個のウィジェット</item>
+    </plurals>
+    <string name="label_widget_size">%1$d × %2$d</string>
+    <string name="msg_widget_not_added">ウィジェットを追加できません: Android の許可がありません</string>
+    <string name="msg_widget_failed">%1$s のウィジェットを表示できませんでした。</string>
+    <string name="msg_tap_to_reload">タップして再読み込みします。</string>
+    <string name="msg_widget_removed">ウィジェットを削除しました: %1$s</string>
+    <string name="menu_reconfigure">再設定</string>
+    <string name="menu_remove_widget">削除</string>
+    <string name="title_pin">ホーム画面に追加しますか？</string>
+    <string name="label_pin_widget">%1$s、ウィジェット %2$d × %3$d</string>
+    <string name="label_pin_shortcut">%1$s、ショートカット</string>
+    <string name="button_add">追加</string>
+    <string name="menu_widgets_app">ウィジェット</string>
+    <string name="menu_hide">非表示</string>
+    <string name="button_hide">非表示にする</string>
+    <string name="msg_hidden">非表示にしました: %1$s（設定 › 非表示のアプリ）</string>
+    <string name="title_hide_default">%1$s を非表示にしますか？</string>
+    <string name="desc_hide_default_phone">デフォルトの通話アプリです。ホーム画面とアプリドロワーに通話用のアイコンがなくなります。アプリは引き続き動作します。</string>
+    <string name="desc_hide_default_sms">デフォルトの SMS アプリです。ホーム画面とアプリドロワーにメッセージ用のアイコンがなくなります。アプリは引き続き動作します。</string>
+    <string name="title_group_privacy">プライバシー</string>
+    <string name="title_hidden_apps">非表示のアプリ</string>
+    <string name="desc_hidden_apps">非表示のアプリも通常どおり動作し、通知を送ったりリンクを開いたりします。ホーム画面、アプリドロワー、検索には表示されません。</string>
+    <string name="button_hide_app">アプリを非表示にする</string>
+    <string name="title_hide_app">アプリを非表示にする</string>
+    <string name="msg_no_hidden_apps">非表示にしたアプリがここに表示されます。</string>
+    <string name="label_system_app">システム</string>
+    <string name="hint_search_apps_to_hide">アプリを検索</string>
+    <plurals name="plural_apps">
+        <item quantity="other">%d 個のアプリ</item>
+    </plurals>
+    <string name="title_hide_duplicates">システムアプリのアイコンを非表示にしますか？</string>
+    <string name="desc_hide_duplicates">現在は別のアプリがデフォルトです（%1$s）。システムアプリは引き続き動作し、アイコンだけが非表示になります。</string>
+    <string name="button_not_now">後で</string>
+    <string name="title_show_default">%1$s を表示しますか？</string>
+    <string name="desc_show_default">%1$s がデフォルトのアプリに戻りました。アイコンは非表示になっています。</string>
+    <string name="title_grid">グリッドとアイコンのサイズ</string>
+    <string name="label_grid_medium">4 × 5（中）</string>
+    <string name="label_grid_small">5 × 6（小）</string>
+    <string name="title_themed_icons">テーマアイコン</string>
+    <string name="desc_themed_icons">テーマの色で表示</string>
+    <string name="title_themed_icons_drawer">アプリドロワーでも使用</string>
+    <string name="title_group_notifications">通知</string>
+    <string name="title_dots">通知ドット</string>
+    <string name="title_dots_no_access">通知へのアクセス – 未許可</string>
+    <string name="title_dots_access">通知へのアクセス – 許可済み</string>
+    <string name="desc_dots_no_access">許可がないとドットは表示されません。システム設定で許可してください。</string>
+    <string name="label_now">たった今</string>
+    <string name="msg_sd_unavailable">このアプリが入っている SD カードを使用できません。</string>
+
+    <!-- Private space (stage 5, SPEC §14, LOGIKA §18) -->
+    <string name="label_private_space">プライベート スペース</string>
+    <string name="label_private_tile">プライベート</string>
+    <string name="label_install">インストール</string>
+    <string name="desc_private_install">ここで追加したアプリは、メインのプロフィールのデータなしで新たにインストールされます。</string>
+    <string name="button_lock">ロック</string>
+    <string name="desc_private_space">プライベート スペースは、独自のアプリ、データ、アカウントを持つ独立した Android プロフィールです。画面ロックまたは専用のロックで保護されます。</string>
+    <string name="title_private_setup">プライベート スペースを設定</string>
+    <string name="label_system_settings">システム設定</string>
+    <string name="title_private_state">状態</string>
+    <string name="label_locked">ロック中</string>
+    <string name="label_unlocked">ロック解除</string>
+    <string name="label_private_not_set_up">未設定</string>
+    <string name="title_private_entry">アプリドロワーのタイル</string>
+    <string name="desc_private_entry_hidden">ロック中はシステム設定で非表示になっています。検索に名前を入力すると表示されます。</string>
+    <string name="desc_private_entry_shown">表示</string>
+    <string name="title_private_settings">プライベート スペースの設定</string>
+    <string name="desc_private_needs_home">デフォルトのホーム画面に設定する必要があります</string>
+    <string name="menu_install_private">プライベート スペースにインストール</string>
+    <!-- Backup and restore (stage 7a) -->
+    <string name="title_backup">バックアップと復元</string>
+    <string name="desc_backup_row">レイアウトと設定を 1 つのファイルに</string>
+    <string name="msg_backup_intro">バックアップには、設定とホーム画面のレイアウト（ページ、ドック、名前付きのフォルダ、ウィジェットの位置、固定したショートカット、非表示のアプリ）が含まれます。</string>
+    <string name="msg_backup_note">プライベート スペースの内容はバックアップに含まれません。ウィジェットは追加し直すための枠として戻り、まだインストールされていないアプリはインストール後に元の位置に入ります。</string>
+    <string name="label_create_backup">バックアップを作成</string>
+    <string name="label_last_backup">前回のバックアップ: %s</string>
+    <string name="label_no_backup">バックアップはまだありません</string>
+    <string name="label_saving_backup">保存しています…</string>
+    <string name="label_restore_backup">バックアップから復元</string>
+    <string name="desc_restore_backup">レイアウトと設定を置き換えます</string>
+    <string name="msg_backup_saved"><![CDATA[バックアップを <b>%s</b> として保存しました]]></string>
+    <string name="error_backup_write"><![CDATA[<b>%s</b> を書き込めませんでした。]]></string>
+    <string name="error_backup_not_ours"><![CDATA[<b>%s</b> はこのアプリのバックアップではありません。]]></string>
+    <string name="error_backup_newer">このバックアップは新しいバージョンのアプリで作成されました。復元するにはアプリを更新してください。</string>
+    <string name="error_backup_unreadable"><![CDATA[<b>%s</b> を読み込めませんでした。]]></string>
+    <string name="title_restore_confirm">このバックアップを復元しますか？</string>
+    <string name="msg_restore_from"><![CDATA[<b>%1$s</b> – %2$s にバージョン %3$s で作成]]></string>
+    <string name="msg_restore_replaces">現在のレイアウトと設定は置き換えられます。</string>
+    <string name="msg_restored">レイアウトと設定を復元しました</string>
+    <string name="msg_widget_waits_for_app">アプリをインストールすると戻ります</string>
+    <!-- First run (stage 7b) -->
+    <string name="label_step">ステップ %1$d / %2$d</string>
+    <string name="button_next">次へ</string>
+    <string name="button_start">開始</string>
+    <string name="button_skip">スキップ</string>
+    <string name="button_done">完了</string>
+    <string name="desc_welcome">アイコン、フォルダ、ウィジェットを置けるページ、ドック、アプリドロワー。このアプリはインターネットに接続せず、レイアウトと設定はスマートフォン内に留まります。</string>
+    <string name="desc_set_home">設定しないと、ホームボタンで別のアプリが開き、プライベート スペース、アプリのショートカット、アプリからの固定が機能しません。</string>
+    <string name="desc_dots">アイコンのドットは、そのアプリに通知があることを示します。通知へのアクセスが必要ですが、データがスマートフォンの外に出ることはありません。</string>
+    <string name="button_allow">許可</string>
+    <string name="desc_wizard_backup">デフォルトのアプリで作ったレイアウトで始めるか、バックアップに保存したレイアウトを復元します。</string>
+    <string name="title_start_fresh">新しく始める</string>
+    <string name="desc_start_fresh">デザインと初期レイアウトは次のステップで設定します。</string>
+    <string name="title_restore_backup">バックアップから復元</string>
+    <string name="desc_restore_backup_wizard">設定で保存した JSON ファイルを選択してください。</string>
+    <string name="title_appearance">デザイン</string>
+    <string name="desc_appearance">ラベル、テーマアイコン、その他のオプションは設定にあります。</string>
+    <string name="title_starting_layout">初期レイアウト</string>
+    <string name="desc_starting_layout">デフォルトのアプリから作成: 電話、SMS、ブラウザ、カメラをドックに配置。</string>
+    <string name="title_clock_widget">時計ウィジェット</string>
+    <string name="desc_clock_widget_bind">Android が許可を求めます。「常に許可」をオンにすると、次回からは確認されません。</string>
+    <string name="button_use_layout">このレイアウトを使用</string>
+    <string name="button_empty_home">空のホーム画面</string>
+    <string name="button_hide_selected">選択したアプリを非表示</string>
+    <string name="title_hiding_private">非表示とプライベート スペース</string>
+    <string name="desc_hiding_private">アプリを目につかないようにする 2 つの方法。</string>
+    <string name="desc_hidden_info">アイコンを長押しして「非表示」を選択します。アプリは引き続き動作し、一覧は設定にあります。</string>
+    <string name="desc_private_info">独自のアプリを持つ独立したプロフィールで、システムによってロックされます。設定からセットアップできます。</string>
+    <string name="error_restore">バックアップを復元できませんでした。</string>
+</resources>

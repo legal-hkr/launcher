@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Écran d’accueil</string>
+
+    <!-- Common -->
+    <string name="button_cancel">Annuler</string>
+    <string name="button_close">Fermer</string>
+    <string name="button_copy">Copier</string>
+    <string name="button_restore">Restaurer</string>
+    <string name="content_description_back">Retour</string>
+    <string name="msg_copied">Copié</string>
+    <string name="msg_no_browser">Aucune application pour ouvrir le lien</string>
+
+    <!-- Home screen -->
+    <string name="hint_search">Rechercher</string>
+    <string name="error_app_not_opened">Impossible d’ouvrir l’application.</string>
+    <string name="button_show">Afficher</string>
+
+    <!-- Pages and dock -->
+    <string name="menu_add_to_home">Ajouter à l’écran d’accueil</string>
+    <string name="menu_remove">Retirer</string>
+    <string name="menu_wallpaper">Fond d’écran</string>
+    <string name="msg_removed_from_home">Retiré de l’écran d’accueil : %1$s</string>
+    <string name="msg_added_to_home">Ajouté à la page %1$d de l’écran d’accueil</string>
+    <string name="button_undo">Annuler</string>
+    <string name="content_description_page">Page %1$d sur %2$d</string>
+    <string name="label_target_remove">Retirer</string>
+    <string name="label_target_info">Infos sur l’appli</string>
+    <string name="label_target_uninstall">Désinstaller</string>
+    <string name="label_no_room">Pas de place</string>
+    <string name="menu_edit_home">Modifier l’écran d’accueil</string>
+    <string name="error_wallpaper_not_opened">Impossible d’ouvrir le choix du fond d’écran.</string>
+    <string name="error_layout_unreadable">Impossible de lire la disposition de l’écran d’accueil. Le fichier a été mis de côté et la disposition de départ est affichée.</string>
+
+    <!-- Folders -->
+    <string name="hint_folder_name">Nommer le dossier</string>
+    <string name="label_folder_name">Nom du dossier</string>
+    <string name="content_description_folder">Dossier : %1$s, applications : %2$d</string>
+    <string name="msg_folder_removed">Dossier retiré : %1$s</string>
+    <string name="msg_folder_removed_unnamed">Dossier retiré</string>
+
+    <!-- App drawer -->
+    <string name="label_recent">Ouvertes récemment</string>
+    <string name="hint_search_apps">Rechercher des applications</string>
+    <string name="content_description_clear">Effacer</string>
+
+    <!-- Search -->
+    <string name="title_section_internet">Internet</string>
+    <string name="title_section_apps">Applications</string>
+    <string name="title_section_shortcuts">Raccourcis</string>
+    <string name="label_web_search">Rechercher « %1$s »</string>
+    <string name="label_web_open">Ouvrir %1$s</string>
+    <!-- The search engine and, in parentheses, the browser that opens its results: "DuckDuckGo (Vanadium)" -->
+    <string name="msg_no_results">Aucune application ni aucun raccourci pour « %1$s ».</string>
+    <string name="error_shortcut_not_opened">Impossible d’ouvrir le raccourci.</string>
+    <string name="error_browser_not_opened">Impossible d’ouvrir le navigateur.</string>
+
+    <!-- App drawer -->
+    <string name="label_personal">Personnel</string>
+    <string name="label_work">Professionnel</string>
+    <string name="button_pause_work">Suspendre les applis pro</string>
+    <string name="button_resume_work">Réactiver</string>
+    <string name="msg_work_paused">Les applis professionnelles sont suspendues et n’envoient pas de notifications.</string>
+
+    <!-- App menu -->
+    <string name="menu_app_info">Infos sur l’application</string>
+    <string name="menu_uninstall">Désinstaller</string>
+    <string name="error_app_info_not_opened">Impossible d’ouvrir les infos sur l’application.</string>
+    <string name="error_uninstall_not_opened">Impossible d’ouvrir la désinstallation.</string>
+    <string name="error_work_not_changed">Impossible de suspendre ou de réactiver les applis professionnelles.</string>
+    <string name="error_private_not_changed">Impossible de verrouiller ou de déverrouiller l’espace privé.</string>
+    <string name="error_private_settings_not_opened">Impossible d’ouvrir les paramètres de l’espace privé.</string>
+    <string name="error_store_not_opened">Impossible d’ouvrir la boutique d’applications.</string>
+
+    <!-- Settings: home role, appearance, App drawer -->
+    <string name="title_not_home">Une autre application est l’écran d’accueil</string>
+    <string name="desc_not_home">Le bouton d’accueil ouvre une autre application. Les raccourcis d’applications, l’ajout depuis d’autres applications et la suspension des applis pro ne fonctionnent pas.</string>
+    <string name="button_set">Définir</string>
+    <string name="title_default_home">Écran d’accueil par défaut</string>
+    <string name="label_this_app">Cette application</string>
+    <string name="label_another_app">Une autre application</string>
+    <string name="title_group_appearance">Apparence</string>
+    <string name="title_app_drawer">Tiroir d’applications</string>
+    <string name="title_recent">Ouvertes récemment</string>
+    <string name="desc_recent">Une rangée de 4 applications en haut. La désactiver efface l’historique.</string>
+    <string name="title_keyboard_drawer">Afficher le clavier tout de suite</string>
+    <string name="desc_keyboard_drawer">Quand le tiroir s’ouvre d’un balayage</string>
+
+    <!-- Settings -->
+    <string name="title_settings">Paramètres</string>
+    <string name="title_settings_group_app">Application</string>
+    <string name="title_settings_group_data">Données</string>
+
+    <!-- Settings › Language -->
+    <string name="title_settings_language">Langue</string>
+    <string name="language_system_default">Langue du système</string>
+
+    <!-- Settings › Reset -->
+    <string name="title_settings_reset">Réinitialisation</string>
+    <string name="desc_settings_reset_row">Rétablir les paramètres par défaut</string>
+    <string name="desc_settings_reset">Tous les paramètres reprennent leur valeur par défaut et l’application suit la langue du système. La disposition de l’écran d’accueil reste inchangée.</string>
+    <string name="button_restore_defaults">Rétablir les paramètres par défaut</string>
+    <string name="title_confirm_restore_defaults">Rétablir les paramètres par défaut ?</string>
+    <string name="msg_confirm_restore_defaults">Tous les paramètres reprendront leur valeur par défaut et l’application suivra la langue du système.</string>
+    <string name="msg_defaults_restored">Paramètres par défaut rétablis</string>
+
+    <!-- Settings › About -->
+    <string name="title_settings_about">À propos</string>
+    <string name="label_version_value">Version %s</string>
+    <string name="whats_new_title">Nouveautés</string>
+    <string name="whats_new_badge">Nouveau</string>
+    <plurals name="whats_new_row_supporting">
+        <item quantity="one">Version %1$s, %2$d modification</item>
+        <item quantity="many">Version %1$s, %2$d modifications</item>
+        <item quantity="other">Version %1$s, %2$d modifications</item>
+    </plurals>
+    <string name="whats_new_updated_snackbar">Mise à jour vers la version %1$s</string>
+    <string name="title_about_license">Licence</string>
+    <string name="msg_license_english_only">Seul le texte original en anglais fait foi.</string>
+    <string name="label_licenses">Licences open source</string>
+    <string name="desc_licenses">Composants open source utilisés par l’application</string>
+    <string name="title_about_source">Code source</string>
+    <string name="msg_about_privacy">L’application n’a pas accès à Internet. La disposition de l’écran d’accueil et les paramètres restent sur le téléphone. Aucun compte, aucune analyse, aucun autre service.</string>
+    <string name="title_home_screen">Écran d’accueil</string>
+    <string name="desc_home_screen_summary">Grille %1$d × %2$d, recherche</string>
+    <string name="desc_home_screen_summary_no_search">Grille %1$d × %2$d</string>
+    <string name="title_icons">Icônes</string>
+    <string name="desc_icons_shape">Forme : %1$s</string>
+    <string name="title_group_layout">Disposition</string>
+    <string name="title_group_behavior">Comportement</string>
+    <string name="title_labels">Libellés</string>
+    <string name="title_two_line_labels">Libellés sur deux lignes</string>
+    <string name="title_search_field">Champ de recherche</string>
+    <string name="desc_search_field">Internet, applications et raccourcis</string>
+    <string name="title_search_engine">Moteur de recherche</string>
+    <string name="label_engine_browser">Celui du navigateur</string>
+    <string name="title_web_search_unavailable">Recherche sur Internet – indisponible</string>
+    <string name="desc_web_search_unavailable">Le navigateur par défaut n’accepte pas les recherches. Le champ ne recherche que les applications et les raccourcis.</string>
+    <string name="desc_web_search_no_browser">Il n’y a pas de navigateur par défaut. Le champ ne recherche que les applications et les raccourcis.</string>
+    <string name="title_new_apps">Nouvelles applications sur l’écran d’accueil</string>
+    <string name="title_wallpaper_scroll">Le fond d’écran suit les pages</string>
+    <string name="title_swipe_down">Balayer vers le bas</string>
+    <string name="desc_swipe_down_search">Ouvre la recherche</string>
+    <string name="title_reset_layout">Réinitialiser la disposition</string>
+    <string name="title_reset_layout_dialog">Réinitialiser la disposition ?</string>
+    <string name="desc_reset_layout">Les pages et le dock reviennent à la disposition de départ. Les widgets seront retirés.</string>
+    <string name="button_reset">Réinitialiser</string>
+    <string name="title_shape">Forme</string>
+    <string name="label_shape_circle">Cercle</string>
+    <string name="label_shape_pixel_circle">Pixélisé</string>
+    <string name="label_shape_square">Carré</string>
+    <string name="label_shape_slanted">Incliné</string>
+    <string name="menu_widgets">Widgets</string>
+    <string name="title_widgets">Widgets</string>
+    <string name="hint_search_widgets">Rechercher des widgets</string>
+    <string name="desc_widget_bind_note">Android demande l’autorisation pour le premier widget de chaque application. Si « Toujours autoriser » est coché, il ne la redemande plus.</string>
+    <plurals name="plural_widgets">
+        <item quantity="one">%d widget</item>
+        <item quantity="many">%d widgets</item>
+        <item quantity="other">%d widgets</item>
+    </plurals>
+    <string name="label_widget_size">%1$d × %2$d</string>
+    <string name="msg_widget_not_added">Widget non ajouté : pas d’autorisation d’Android</string>
+    <string name="msg_widget_failed">Impossible d’afficher le widget de %1$s.</string>
+    <string name="msg_tap_to_reload">Appuyer pour le recharger.</string>
+    <string name="msg_widget_removed">Widget retiré : %1$s</string>
+    <string name="menu_reconfigure">Reconfigurer</string>
+    <string name="menu_remove_widget">Retirer</string>
+    <string name="title_pin">Ajouter à l’écran d’accueil ?</string>
+    <string name="label_pin_widget">%1$s, widget %2$d × %3$d</string>
+    <string name="label_pin_shortcut">%1$s, raccourci</string>
+    <string name="button_add">Ajouter</string>
+    <string name="menu_widgets_app">Widgets</string>
+    <string name="menu_hide">Masquer</string>
+    <string name="button_hide">Masquer</string>
+    <string name="msg_hidden">Masquée : %1$s (Paramètres › Applications masquées)</string>
+    <string name="title_hide_default">Masquer %1$s ?</string>
+    <string name="desc_hide_default_phone">C’est l’application d’appel par défaut. Il ne restera aucune icône pour appeler sur l’écran d’accueil ni dans le tiroir d’applications. L’application continuera de fonctionner.</string>
+    <string name="desc_hide_default_sms">C’est l’application de SMS par défaut. Il ne restera aucune icône de messages sur l’écran d’accueil ni dans le tiroir d’applications. L’application continuera de fonctionner.</string>
+    <string name="title_group_privacy">Confidentialité</string>
+    <string name="title_hidden_apps">Applications masquées</string>
+    <string name="desc_hidden_apps">Les applications masquées fonctionnent normalement : elles envoient des notifications et ouvrent des liens. Elles n’apparaissent ni sur l’écran d’accueil, ni dans le tiroir d’applications, ni dans la recherche.</string>
+    <string name="button_hide_app">Masquer une application</string>
+    <string name="title_hide_app">Masquer une application</string>
+    <string name="msg_no_hidden_apps">Les applications masquées apparaissent ici.</string>
+    <string name="label_system_app">Système</string>
+    <string name="hint_search_apps_to_hide">Rechercher des applications</string>
+    <plurals name="plural_apps">
+        <item quantity="one">%d application</item>
+        <item quantity="many">%d applications</item>
+        <item quantity="other">%d applications</item>
+    </plurals>
+    <string name="title_hide_duplicates">Masquer les icônes des applications système ?</string>
+    <string name="desc_hide_duplicates">D’autres applications sont désormais celles par défaut (%1$s). Les applications système continuent de fonctionner ; seules leurs icônes sont masquées.</string>
+    <string name="button_not_now">Pas maintenant</string>
+    <string name="title_show_default">Afficher %1$s ?</string>
+    <string name="desc_show_default">%1$s est de nouveau l’application par défaut. Son icône est masquée.</string>
+    <string name="title_grid">Grille et taille des icônes</string>
+    <string name="label_grid_medium">4 × 5 (moyennes)</string>
+    <string name="label_grid_small">5 × 6 (petites)</string>
+    <string name="title_themed_icons">Icônes à thème</string>
+    <string name="desc_themed_icons">Aux couleurs du thème</string>
+    <string name="title_themed_icons_drawer">Aussi dans le tiroir d’applications</string>
+    <string name="title_group_notifications">Notifications</string>
+    <string name="title_dots">Pastilles de notification</string>
+    <string name="title_dots_no_access">Accès aux notifications – non accordé</string>
+    <string name="title_dots_access">Accès aux notifications – accordé</string>
+    <string name="desc_dots_no_access">Sans lui, aucune pastille n’apparaît. Il s’accorde dans les paramètres du système.</string>
+    <string name="label_now">maintenant</string>
+    <string name="msg_sd_unavailable">La carte SD contenant cette application n’est pas disponible.</string>
+
+    <!-- Private space (stage 5, SPEC §14, LOGIKA §18) -->
+    <string name="label_private_space">Espace privé</string>
+    <string name="label_private_tile">Privé</string>
+    <string name="label_install">Installer</string>
+    <string name="desc_private_install">Les applications ajoutées ici sont réinstallées, sans les données du profil principal.</string>
+    <string name="button_lock">Verrouiller</string>
+    <string name="desc_private_space">L’espace privé est un profil Android distinct avec ses propres applications, données et comptes. Il est protégé par le verrouillage de l’écran ou par un verrouillage distinct.</string>
+    <string name="title_private_setup">Configurer l’espace privé</string>
+    <string name="label_system_settings">Paramètres du système</string>
+    <string name="title_private_state">État</string>
+    <string name="label_locked">Verrouillé</string>
+    <string name="label_unlocked">Déverrouillé</string>
+    <string name="label_private_not_set_up">Non configuré</string>
+    <string name="title_private_entry">Vignette dans le tiroir d’applications</string>
+    <string name="desc_private_entry_hidden">Masquée dans les paramètres du système tant que l’espace est verrouillé. Elle apparaît quand son nom est saisi dans la recherche.</string>
+    <string name="desc_private_entry_shown">Visible</string>
+    <string name="title_private_settings">Paramètres de l’espace privé</string>
+    <string name="desc_private_needs_home">Nécessite de la définir comme écran d’accueil par défaut</string>
+    <string name="menu_install_private">Installer dans l’espace privé</string>
+    <!-- Backup and restore (stage 7a) -->
+    <string name="title_backup">Sauvegarde et restauration</string>
+    <string name="desc_backup_row">Disposition et paramètres dans un fichier</string>
+    <string name="msg_backup_intro">Une sauvegarde contient les paramètres et la disposition de l’écran d’accueil : pages, dock, dossiers avec leur nom, emplacements des widgets, raccourcis épinglés et applications masquées.</string>
+    <string name="msg_backup_note">Rien de l’espace privé n’est sauvegardé. Les widgets reviennent sous forme d’emplacements à rajouter, et les applications pas encore installées reprennent leur place une fois installées.</string>
+    <string name="label_create_backup">Créer une sauvegarde</string>
+    <string name="label_last_backup">Dernière sauvegarde : %s</string>
+    <string name="label_no_backup">Aucune sauvegarde pour l’instant</string>
+    <string name="label_saving_backup">Enregistrement…</string>
+    <string name="label_restore_backup">Restaurer une sauvegarde</string>
+    <string name="desc_restore_backup">Remplace la disposition et les paramètres</string>
+    <string name="msg_backup_saved"><![CDATA[Sauvegarde enregistrée sous <b>%s</b>]]></string>
+    <string name="error_backup_write"><![CDATA[Impossible d’écrire <b>%s</b>.]]></string>
+    <string name="error_backup_not_ours"><![CDATA[<b>%s</b> n’est pas une sauvegarde de cette application.]]></string>
+    <string name="error_backup_newer">Cette sauvegarde provient d’une version plus récente de l’application. Mettre à jour l’application pour la restaurer.</string>
+    <string name="error_backup_unreadable"><![CDATA[Impossible de lire <b>%s</b>.]]></string>
+    <string name="title_restore_confirm">Restaurer cette sauvegarde ?</string>
+    <string name="msg_restore_from"><![CDATA[<b>%1$s</b> – créée le %2$s avec la version %3$s.]]></string>
+    <string name="msg_restore_replaces">La disposition et les paramètres actuels seront remplacés.</string>
+    <string name="msg_restored">Disposition et paramètres restaurés</string>
+    <string name="msg_widget_waits_for_app">Reviendra une fois son application installée</string>
+    <!-- First run (stage 7b) -->
+    <string name="label_step">Étape %1$d sur %2$d</string>
+    <string name="button_next">Suivant</string>
+    <string name="button_start">Commencer</string>
+    <string name="button_skip">Ignorer</string>
+    <string name="button_done">OK</string>
+    <string name="desc_welcome">Des pages avec des icônes, des dossiers et des widgets, un dock et un tiroir d’applications. L’application ne se connecte pas à Internet ; la disposition et les paramètres restent sur le téléphone.</string>
+    <string name="desc_set_home">Sinon, le bouton d’accueil ouvre une autre application, et l’espace privé, les raccourcis d’applications et l’épinglage depuis les applications ne fonctionnent pas.</string>
+    <string name="desc_dots">Une pastille sur une icône indique que l’application a des notifications. Cela nécessite l’accès aux notifications ; rien ne quitte le téléphone.</string>
+    <string name="button_allow">Autoriser</string>
+    <string name="desc_wizard_backup">Commencer avec une disposition créée à partir des applications par défaut, ou récupérer celle d’une sauvegarde.</string>
+    <string name="title_start_fresh">Partir de zéro</string>
+    <string name="desc_start_fresh">L’apparence et une disposition de départ dans les étapes suivantes.</string>
+    <string name="title_restore_backup">Restaurer une sauvegarde</string>
+    <string name="desc_restore_backup_wizard">Choisir un fichier JSON enregistré dans Paramètres.</string>
+    <string name="title_appearance">Apparence</string>
+    <string name="desc_appearance">Les libellés, les icônes à thème et les autres options sont dans Paramètres.</string>
+    <string name="title_starting_layout">Disposition de départ</string>
+    <string name="desc_starting_layout">À partir des applications par défaut : téléphone, SMS, navigateur et appareil photo dans le dock.</string>
+    <string name="title_clock_widget">Widget Horloge</string>
+    <string name="desc_clock_widget_bind">Android demandera l’autorisation. Si « Toujours autoriser » est coché, il ne la redemandera plus.</string>
+    <string name="button_use_layout">Utiliser cette disposition</string>
+    <string name="button_empty_home">Écran d’accueil vide</string>
+    <string name="button_hide_selected">Masquer la sélection</string>
+    <string name="title_hiding_private">Masquage et espace privé</string>
+    <string name="desc_hiding_private">Deux façons de garder des applications à l’abri des regards.</string>
+    <string name="desc_hidden_info">Appuyer de manière prolongée sur une icône et choisir « Masquer ». L’application continue de fonctionner ; la liste est dans Paramètres.</string>
+    <string name="desc_private_info">Un profil distinct avec ses propres applications, verrouillé par le système. À configurer dans Paramètres.</string>
+    <string name="error_restore">Impossible de restaurer la sauvegarde.</string>
+</resources>

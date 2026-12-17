@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pantalla de inicio</string>
+
+    <!-- Common -->
+    <string name="button_cancel">Cancelar</string>
+    <string name="button_close">Cerrar</string>
+    <string name="button_copy">Copiar</string>
+    <string name="button_restore">Restaurar</string>
+    <string name="content_description_back">Atrás</string>
+    <string name="msg_copied">Copiado</string>
+    <string name="msg_no_browser">No hay ninguna app para abrir el enlace</string>
+
+    <!-- Home screen -->
+    <string name="hint_search">Buscar</string>
+    <string name="error_app_not_opened">No se ha podido abrir la app.</string>
+    <string name="button_show">Mostrar</string>
+
+    <!-- Pages and dock -->
+    <string name="menu_add_to_home">Añadir a la pantalla de inicio</string>
+    <string name="menu_remove">Quitar</string>
+    <string name="menu_wallpaper">Fondo de pantalla</string>
+    <string name="msg_removed_from_home">Quitado de la pantalla de inicio: %1$s</string>
+    <string name="msg_added_to_home">Añadido a la página %1$d de la pantalla de inicio</string>
+    <string name="button_undo">Deshacer</string>
+    <string name="content_description_page">Página %1$d de %2$d</string>
+    <string name="label_target_remove">Quitar</string>
+    <string name="label_target_info">Info. de la app</string>
+    <string name="label_target_uninstall">Desinstalar</string>
+    <string name="label_no_room">No hay espacio</string>
+    <string name="menu_edit_home">Editar pantalla de inicio</string>
+    <string name="error_wallpaper_not_opened">No se ha podido abrir el selector de fondos.</string>
+    <string name="error_layout_unreadable">No se ha podido leer el diseño de la pantalla de inicio. El archivo se ha apartado y se muestra el diseño inicial.</string>
+
+    <!-- Folders -->
+    <string name="hint_folder_name">Poner nombre a la carpeta</string>
+    <string name="label_folder_name">Nombre de la carpeta</string>
+    <string name="content_description_folder">Carpeta: %1$s; apps: %2$d</string>
+    <string name="msg_folder_removed">Carpeta quitada: %1$s</string>
+    <string name="msg_folder_removed_unnamed">Carpeta quitada</string>
+
+    <!-- App drawer -->
+    <string name="label_recent">Abiertas recientemente</string>
+    <string name="hint_search_apps">Buscar apps</string>
+    <string name="content_description_clear">Borrar</string>
+
+    <!-- Search -->
+    <string name="title_section_internet">Internet</string>
+    <string name="title_section_apps">Apps</string>
+    <string name="title_section_shortcuts">Accesos directos</string>
+    <string name="label_web_search">Buscar «%1$s»</string>
+    <string name="label_web_open">Abrir %1$s</string>
+    <!-- The search engine and, in parentheses, the browser that opens its results: "DuckDuckGo (Vanadium)" -->
+    <string name="msg_no_results">No hay apps ni accesos directos para «%1$s».</string>
+    <string name="error_shortcut_not_opened">No se ha podido abrir el acceso directo.</string>
+    <string name="error_browser_not_opened">No se ha podido abrir el navegador.</string>
+
+    <!-- App drawer -->
+    <string name="label_personal">Personal</string>
+    <string name="label_work">Trabajo</string>
+    <string name="button_pause_work">Pausar apps de trabajo</string>
+    <string name="button_resume_work">Reanudar</string>
+    <string name="msg_work_paused">Las apps de trabajo están en pausa y no envían notificaciones.</string>
+
+    <!-- App menu -->
+    <string name="menu_app_info">Información de la app</string>
+    <string name="menu_uninstall">Desinstalar</string>
+    <string name="error_app_info_not_opened">No se ha podido abrir la información de la app.</string>
+    <string name="error_uninstall_not_opened">No se ha podido abrir la desinstalación.</string>
+    <string name="error_work_not_changed">No se han podido pausar ni reanudar las apps de trabajo.</string>
+    <string name="error_private_not_changed">No se ha podido bloquear ni desbloquear el espacio privado.</string>
+    <string name="error_private_settings_not_opened">No se han podido abrir los ajustes del espacio privado.</string>
+    <string name="error_store_not_opened">No se ha podido abrir la tienda de apps.</string>
+
+    <!-- Settings: home role, appearance, App drawer -->
+    <string name="title_not_home">Otra app es la pantalla de inicio</string>
+    <string name="desc_not_home">El botón de inicio abre otra app. Los accesos directos de apps, añadir elementos desde otras apps y pausar las apps de trabajo no funcionan.</string>
+    <string name="button_set">Establecer</string>
+    <string name="title_default_home">Pantalla de inicio predeterminada</string>
+    <string name="label_this_app">Esta app</string>
+    <string name="label_another_app">Otra app</string>
+    <string name="title_group_appearance">Aspecto</string>
+    <string name="title_app_drawer">Cajón de aplicaciones</string>
+    <string name="title_recent">Abiertas recientemente</string>
+    <string name="desc_recent">Una fila de 4 apps en la parte superior. Al desactivarla se borra el historial.</string>
+    <string name="title_keyboard_drawer">Mostrar el teclado al momento</string>
+    <string name="desc_keyboard_drawer">Cuando el cajón se abre deslizando</string>
+
+    <!-- Settings -->
+    <string name="title_settings">Ajustes</string>
+    <string name="title_settings_group_app">Aplicación</string>
+    <string name="title_settings_group_data">Datos</string>
+
+    <!-- Settings › Language -->
+    <string name="title_settings_language">Idioma</string>
+    <string name="language_system_default">Predeterminado del sistema</string>
+
+    <!-- Settings › Reset -->
+    <string name="title_settings_reset">Restablecer</string>
+    <string name="desc_settings_reset_row">Restaurar los ajustes predeterminados</string>
+    <string name="desc_settings_reset">Todos los ajustes vuelven a sus valores predeterminados y la app usa el idioma del sistema. El diseño de la pantalla de inicio no cambia.</string>
+    <string name="button_restore_defaults">Restaurar valores predeterminados</string>
+    <string name="title_confirm_restore_defaults">¿Restaurar los valores predeterminados?</string>
+    <string name="msg_confirm_restore_defaults">Todos los ajustes volverán a sus valores predeterminados y la app usará el idioma del sistema.</string>
+    <string name="msg_defaults_restored">Valores predeterminados restaurados</string>
+
+    <!-- Settings › About -->
+    <string name="title_settings_about">Información</string>
+    <string name="label_version_value">Versión %s</string>
+    <string name="whats_new_title">Novedades</string>
+    <string name="whats_new_badge">Nuevo</string>
+    <plurals name="whats_new_row_supporting">
+        <item quantity="one">Versión %1$s, %2$d cambio</item>
+        <item quantity="many">Versión %1$s, %2$d cambios</item>
+        <item quantity="other">Versión %1$s, %2$d cambios</item>
+    </plurals>
+    <string name="whats_new_updated_snackbar">Actualizada a la versión %1$s</string>
+    <string name="title_about_license">Licencia</string>
+    <string name="msg_license_english_only">Solo el texto original en inglés es jurídicamente vinculante.</string>
+    <string name="label_licenses">Licencias de código abierto</string>
+    <string name="desc_licenses">Componentes de código abierto que usa la app</string>
+    <string name="title_about_source">Código fuente</string>
+    <string name="msg_about_privacy">La app no tiene acceso a Internet. El diseño de la pantalla de inicio y los ajustes se quedan en el teléfono. Sin cuenta, sin analíticas, sin otros servicios.</string>
+    <string name="title_home_screen">Pantalla de inicio</string>
+    <string name="desc_home_screen_summary">Cuadrícula %1$d × %2$d, búsqueda</string>
+    <string name="desc_home_screen_summary_no_search">Cuadrícula %1$d × %2$d</string>
+    <string name="title_icons">Iconos</string>
+    <string name="desc_icons_shape">Forma: %1$s</string>
+    <string name="title_group_layout">Diseño</string>
+    <string name="title_group_behavior">Comportamiento</string>
+    <string name="title_labels">Etiquetas</string>
+    <string name="title_two_line_labels">Etiquetas en dos líneas</string>
+    <string name="title_search_field">Campo de búsqueda</string>
+    <string name="desc_search_field">Internet, apps y accesos directos</string>
+    <string name="title_search_engine">Buscador</string>
+    <string name="label_engine_browser">El del navegador</string>
+    <string name="title_web_search_unavailable">Búsqueda en Internet – no disponible</string>
+    <string name="desc_web_search_unavailable">El navegador predeterminado no acepta búsquedas. El campo solo busca apps y accesos directos.</string>
+    <string name="desc_web_search_no_browser">No hay ningún navegador predeterminado. El campo solo busca apps y accesos directos.</string>
+    <string name="title_new_apps">Apps nuevas en la pantalla de inicio</string>
+    <string name="title_wallpaper_scroll">El fondo se mueve con las páginas</string>
+    <string name="title_swipe_down">Deslizar hacia abajo</string>
+    <string name="desc_swipe_down_search">Abre la búsqueda</string>
+    <string name="title_reset_layout">Restablecer diseño</string>
+    <string name="title_reset_layout_dialog">¿Restablecer el diseño?</string>
+    <string name="desc_reset_layout">Las páginas y el dock vuelven al diseño inicial. Se quitarán los widgets.</string>
+    <string name="button_reset">Restablecer</string>
+    <string name="title_shape">Forma</string>
+    <string name="label_shape_circle">Círculo</string>
+    <string name="label_shape_pixel_circle">Pixelado</string>
+    <string name="label_shape_square">Cuadrado</string>
+    <string name="label_shape_slanted">Inclinado</string>
+    <string name="menu_widgets">Widgets</string>
+    <string name="title_widgets">Widgets</string>
+    <string name="hint_search_widgets">Buscar widgets</string>
+    <string name="desc_widget_bind_note">Android pide permiso con el primer widget de cada app. Si se marca «Permitir siempre», no vuelve a preguntar.</string>
+    <plurals name="plural_widgets">
+        <item quantity="one">%d widget</item>
+        <item quantity="many">%d widgets</item>
+        <item quantity="other">%d widgets</item>
+    </plurals>
+    <string name="label_widget_size">%1$d × %2$d</string>
+    <string name="msg_widget_not_added">Widget no añadido: Android no ha dado permiso</string>
+    <string name="msg_widget_failed">No se ha podido mostrar el widget de %1$s.</string>
+    <string name="msg_tap_to_reload">Toca para volver a cargarlo.</string>
+    <string name="msg_widget_removed">Widget quitado: %1$s</string>
+    <string name="menu_reconfigure">Volver a configurar</string>
+    <string name="menu_remove_widget">Quitar</string>
+    <string name="title_pin">¿Añadir a la pantalla de inicio?</string>
+    <string name="label_pin_widget">%1$s, widget %2$d × %3$d</string>
+    <string name="label_pin_shortcut">%1$s, acceso directo</string>
+    <string name="button_add">Añadir</string>
+    <string name="menu_widgets_app">Widgets</string>
+    <string name="menu_hide">Ocultar</string>
+    <string name="button_hide">Ocultar</string>
+    <string name="msg_hidden">Oculta: %1$s (Ajustes › Apps ocultas)</string>
+    <string name="title_hide_default">¿Ocultar %1$s?</string>
+    <string name="desc_hide_default_phone">Es la app de llamadas predeterminada. No quedará ningún icono para llamar en la pantalla de inicio ni en el cajón de aplicaciones. La app seguirá funcionando.</string>
+    <string name="desc_hide_default_sms">Es la app de SMS predeterminada. No quedará ningún icono de mensajes en la pantalla de inicio ni en el cajón de aplicaciones. La app seguirá funcionando.</string>
+    <string name="title_group_privacy">Privacidad</string>
+    <string name="title_hidden_apps">Apps ocultas</string>
+    <string name="desc_hidden_apps">Las apps ocultas funcionan con normalidad: envían notificaciones y abren enlaces. No aparecen en la pantalla de inicio, en el cajón de aplicaciones ni en la búsqueda.</string>
+    <string name="button_hide_app">Ocultar una app</string>
+    <string name="title_hide_app">Ocultar una app</string>
+    <string name="msg_no_hidden_apps">Las apps ocultas aparecen aquí.</string>
+    <string name="label_system_app">Del sistema</string>
+    <string name="hint_search_apps_to_hide">Buscar apps</string>
+    <plurals name="plural_apps">
+        <item quantity="one">%d app</item>
+        <item quantity="many">%d apps</item>
+        <item quantity="other">%d apps</item>
+    </plurals>
+    <string name="title_hide_duplicates">¿Ocultar los iconos de las apps del sistema?</string>
+    <string name="desc_hide_duplicates">Ahora otras apps son las predeterminadas (%1$s). Las apps del sistema siguen funcionando; solo se ocultan sus iconos.</string>
+    <string name="button_not_now">Ahora no</string>
+    <string name="title_show_default">¿Mostrar %1$s?</string>
+    <string name="desc_show_default">%1$s vuelve a ser la app predeterminada. Su icono está oculto.</string>
+    <string name="title_grid">Cuadrícula y tamaño de iconos</string>
+    <string name="label_grid_medium">4 × 5 (medianos)</string>
+    <string name="label_grid_small">5 × 6 (pequeños)</string>
+    <string name="title_themed_icons">Iconos temáticos</string>
+    <string name="desc_themed_icons">Con los colores del tema</string>
+    <string name="title_themed_icons_drawer">También en el cajón de aplicaciones</string>
+    <string name="title_group_notifications">Notificaciones</string>
+    <string name="title_dots">Puntos de notificación</string>
+    <string name="title_dots_no_access">Acceso a notificaciones – no concedido</string>
+    <string name="title_dots_access">Acceso a notificaciones – concedido</string>
+    <string name="desc_dots_no_access">Sin él no aparecen los puntos. Concédelo en los ajustes del sistema.</string>
+    <string name="label_now">ahora</string>
+    <string name="msg_sd_unavailable">La tarjeta SD con esta app no está disponible.</string>
+
+    <!-- Private space (stage 5, SPEC §14, LOGIKA §18) -->
+    <string name="label_private_space">Espacio privado</string>
+    <string name="label_private_tile">Privado</string>
+    <string name="label_install">Instalar</string>
+    <string name="desc_private_install">Las apps añadidas aquí se instalan de nuevo, sin los datos del perfil principal.</string>
+    <string name="button_lock">Bloquear</string>
+    <string name="desc_private_space">El espacio privado es un perfil de Android independiente, con sus propias apps, datos y cuentas. Lo protege el bloqueo de pantalla u otro bloqueo distinto.</string>
+    <string name="title_private_setup">Configurar el espacio privado</string>
+    <string name="label_system_settings">Ajustes del sistema</string>
+    <string name="title_private_state">Estado</string>
+    <string name="label_locked">Bloqueado</string>
+    <string name="label_unlocked">Desbloqueado</string>
+    <string name="label_private_not_set_up">Sin configurar</string>
+    <string name="title_private_entry">Recuadro en el cajón de aplicaciones</string>
+    <string name="desc_private_entry_hidden">Oculto en los ajustes del sistema mientras el espacio está bloqueado. Aparece al escribir su nombre en la búsqueda.</string>
+    <string name="desc_private_entry_shown">Visible</string>
+    <string name="title_private_settings">Ajustes del espacio privado</string>
+    <string name="desc_private_needs_home">Requiere establecerla como pantalla de inicio predeterminada</string>
+    <string name="menu_install_private">Instalar en el espacio privado</string>
+    <!-- Backup and restore (stage 7a) -->
+    <string name="title_backup">Copia de seguridad y restauración</string>
+    <string name="desc_backup_row">Diseño y ajustes en un archivo</string>
+    <string name="msg_backup_intro">Una copia de seguridad incluye los ajustes y el diseño de la pantalla de inicio: páginas, dock, carpetas con sus nombres, posiciones de los widgets, accesos directos fijados y apps ocultas.</string>
+    <string name="msg_backup_note">La copia no incluye nada del espacio privado. Los widgets vuelven como huecos para añadirlos de nuevo, y las apps que aún no están instaladas ocupan su sitio al instalarse.</string>
+    <string name="label_create_backup">Crear copia de seguridad</string>
+    <string name="label_last_backup">Última copia: %s</string>
+    <string name="label_no_backup">Aún no hay ninguna copia</string>
+    <string name="label_saving_backup">Guardando…</string>
+    <string name="label_restore_backup">Restaurar desde una copia</string>
+    <string name="desc_restore_backup">Sustituye el diseño y los ajustes</string>
+    <string name="msg_backup_saved"><![CDATA[Copia guardada como <b>%s</b>]]></string>
+    <string name="error_backup_write"><![CDATA[No se ha podido escribir <b>%s</b>.]]></string>
+    <string name="error_backup_not_ours"><![CDATA[<b>%s</b> no es una copia de seguridad de esta app.]]></string>
+    <string name="error_backup_newer">Esta copia se creó con una versión más reciente de la app. Actualiza la app para restaurarla.</string>
+    <string name="error_backup_unreadable"><![CDATA[No se ha podido leer <b>%s</b>.]]></string>
+    <string name="title_restore_confirm">¿Restaurar esta copia?</string>
+    <string name="msg_restore_from"><![CDATA[<b>%1$s</b> – creada el %2$s con la versión %3$s.]]></string>
+    <string name="msg_restore_replaces">Se sustituirán el diseño y los ajustes actuales.</string>
+    <string name="msg_restored">Diseño y ajustes restaurados</string>
+    <string name="msg_widget_waits_for_app">Volverá cuando se instale su app</string>
+    <!-- First run (stage 7b) -->
+    <string name="label_step">Paso %1$d de %2$d</string>
+    <string name="button_next">Siguiente</string>
+    <string name="button_start">Empezar</string>
+    <string name="button_skip">Omitir</string>
+    <string name="button_done">Hecho</string>
+    <string name="desc_welcome">Páginas con iconos, carpetas y widgets, un dock y un cajón de aplicaciones. La app no se conecta a Internet; el diseño y los ajustes se quedan en el teléfono.</string>
+    <string name="desc_set_home">Si no, el botón de inicio abre otra app, y el espacio privado, los accesos directos de apps y fijar elementos desde apps no funcionan.</string>
+    <string name="desc_dots">Un punto en un icono indica que la app tiene notificaciones. Para ello se necesita acceso a las notificaciones; nada sale del teléfono.</string>
+    <string name="button_allow">Permitir</string>
+    <string name="desc_wizard_backup">Empieza con un diseño hecho con las apps predeterminadas o recupera uno guardado en una copia de seguridad.</string>
+    <string name="title_start_fresh">Empezar de cero</string>
+    <string name="desc_start_fresh">El aspecto y un diseño inicial en los siguientes pasos.</string>
+    <string name="title_restore_backup">Restaurar desde una copia</string>
+    <string name="desc_restore_backup_wizard">Elige un archivo JSON guardado en Ajustes.</string>
+    <string name="title_appearance">Aspecto</string>
+    <string name="desc_appearance">Las etiquetas, los iconos temáticos y las demás opciones están en Ajustes.</string>
+    <string name="title_starting_layout">Diseño inicial</string>
+    <string name="desc_starting_layout">Con las apps predeterminadas: teléfono, SMS, navegador y cámara en el dock.</string>
+    <string name="title_clock_widget">Widget de Reloj</string>
+    <string name="desc_clock_widget_bind">Android pedirá permiso. Si se marca «Permitir siempre», no volverá a preguntar.</string>
+    <string name="button_use_layout">Usar este diseño</string>
+    <string name="button_empty_home">Pantalla de inicio vacía</string>
+    <string name="button_hide_selected">Ocultar seleccionadas</string>
+    <string name="title_hiding_private">Ocultar apps y espacio privado</string>
+    <string name="desc_hiding_private">Dos formas de mantener apps fuera de la vista.</string>
+    <string name="desc_hidden_info">Mantén pulsado un icono y elige «Ocultar». La app sigue funcionando; la lista está en Ajustes.</string>
+    <string name="desc_private_info">Un perfil independiente con sus propias apps, bloqueado por el sistema. Se configura en Ajustes.</string>
+    <string name="error_restore">No se pudo restaurar la copia de seguridad.</string>
+</resources>

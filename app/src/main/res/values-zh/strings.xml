@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">主屏幕</string>
+
+    <!-- Common -->
+    <string name="button_cancel">取消</string>
+    <string name="button_close">关闭</string>
+    <string name="button_copy">复制</string>
+    <string name="button_restore">恢复</string>
+    <string name="content_description_back">返回</string>
+    <string name="msg_copied">已复制</string>
+    <string name="msg_no_browser">没有可以打开此链接的应用</string>
+
+    <!-- Home screen -->
+    <string name="hint_search">搜索</string>
+    <string name="error_app_not_opened">无法打开应用。</string>
+    <string name="button_show">显示</string>
+
+    <!-- Pages and dock -->
+    <string name="menu_add_to_home">添加到主屏幕</string>
+    <string name="menu_remove">移除</string>
+    <string name="menu_wallpaper">壁纸</string>
+    <string name="msg_removed_from_home">已从主屏幕移除：%1$s</string>
+    <string name="msg_added_to_home">已添加到主屏幕第 %1$d 页</string>
+    <string name="button_undo">撤消</string>
+    <string name="content_description_page">第 %1$d 页，共 %2$d 页</string>
+    <string name="label_target_remove">移除</string>
+    <string name="label_target_info">应用信息</string>
+    <string name="label_target_uninstall">卸载</string>
+    <string name="label_no_room">没有空间</string>
+    <string name="menu_edit_home">修改主屏幕</string>
+    <string name="error_wallpaper_not_opened">无法打开壁纸选择器。</string>
+    <string name="error_layout_unreadable">无法读取主屏幕布局。该文件已另行保存，当前显示的是初始布局。</string>
+
+    <!-- Folders -->
+    <string name="hint_folder_name">为文件夹命名</string>
+    <string name="label_folder_name">文件夹名称</string>
+    <string name="content_description_folder">文件夹：%1$s，应用：%2$d</string>
+    <string name="msg_folder_removed">已移除文件夹：%1$s</string>
+    <string name="msg_folder_removed_unnamed">已移除文件夹</string>
+
+    <!-- App drawer -->
+    <string name="label_recent">最近打开</string>
+    <string name="hint_search_apps">搜索应用</string>
+    <string name="content_description_clear">清除</string>
+
+    <!-- Search -->
+    <string name="title_section_internet">互联网</string>
+    <string name="title_section_apps">应用</string>
+    <string name="title_section_shortcuts">快捷方式</string>
+    <string name="label_web_search">搜索“%1$s”</string>
+    <string name="label_web_open">打开 %1$s</string>
+    <!-- The search engine and, in parentheses, the browser that opens its results: "DuckDuckGo (Vanadium)" -->
+    <string name="msg_no_results">没有与“%1$s”匹配的应用或快捷方式。</string>
+    <string name="error_shortcut_not_opened">无法打开快捷方式。</string>
+    <string name="error_browser_not_opened">无法打开浏览器。</string>
+
+    <!-- App drawer -->
+    <string name="label_personal">个人</string>
+    <string name="label_work">工作</string>
+    <string name="button_pause_work">暂停工作应用</string>
+    <string name="button_resume_work">恢复</string>
+    <string name="msg_work_paused">工作应用已暂停，不会发送通知。</string>
+
+    <!-- App menu -->
+    <string name="menu_app_info">应用信息</string>
+    <string name="menu_uninstall">卸载</string>
+    <string name="error_app_info_not_opened">无法打开应用信息。</string>
+    <string name="error_uninstall_not_opened">无法打开卸载界面。</string>
+    <string name="error_work_not_changed">无法暂停或恢复工作应用。</string>
+    <string name="error_private_not_changed">无法锁定或解锁私密空间。</string>
+    <string name="error_private_settings_not_opened">无法打开私密空间设置。</string>
+    <string name="error_store_not_opened">无法打开应用商店。</string>
+
+    <!-- Settings: home role, appearance, App drawer -->
+    <string name="title_not_home">其他应用是主屏幕</string>
+    <string name="desc_not_home">主屏幕按钮会打开其他应用。应用快捷方式、从其他应用添加内容以及暂停工作应用均无法使用。</string>
+    <string name="button_set">设置</string>
+    <string name="title_default_home">默认主屏幕</string>
+    <string name="label_this_app">此应用</string>
+    <string name="label_another_app">其他应用</string>
+    <string name="title_group_appearance">外观</string>
+    <string name="title_app_drawer">应用抽屉</string>
+    <string name="title_recent">最近打开</string>
+    <string name="desc_recent">在顶部显示一行 4 个应用。关闭后会清除记录。</string>
+    <string name="title_keyboard_drawer">立即显示键盘</string>
+    <string name="desc_keyboard_drawer">通过滑动打开抽屉时</string>
+
+    <!-- Settings -->
+    <string name="title_settings">设置</string>
+    <string name="title_settings_group_app">应用</string>
+    <string name="title_settings_group_data">数据</string>
+
+    <!-- Settings › Language -->
+    <string name="title_settings_language">语言</string>
+    <string name="language_system_default">系统默认</string>
+
+    <!-- Settings › Reset -->
+    <string name="title_settings_reset">重置</string>
+    <string name="desc_settings_reset_row">恢复默认设置</string>
+    <string name="desc_settings_reset">所有设置将恢复默认，应用将跟随系统语言。主屏幕布局保持不变。</string>
+    <string name="button_restore_defaults">恢复默认设置</string>
+    <string name="title_confirm_restore_defaults">要恢复默认设置吗？</string>
+    <string name="msg_confirm_restore_defaults">所有设置都将恢复默认，应用将跟随系统语言。</string>
+    <string name="msg_defaults_restored">已恢复默认设置</string>
+
+    <!-- Settings › About -->
+    <string name="title_settings_about">关于</string>
+    <string name="label_version_value">版本 %s</string>
+    <string name="whats_new_title">新功能</string>
+    <string name="whats_new_badge">新</string>
+    <plurals name="whats_new_row_supporting">
+        <item quantity="other">版本 %1$s，%2$d 项更改</item>
+    </plurals>
+    <string name="whats_new_updated_snackbar">已更新到版本 %1$s</string>
+    <string name="title_about_license">许可</string>
+    <string name="msg_license_english_only">仅英文原文具有法律约束力。</string>
+    <string name="label_licenses">开源许可</string>
+    <string name="desc_licenses">此应用使用的开源组件</string>
+    <string name="title_about_source">源代码</string>
+    <string name="msg_about_privacy">此应用无法访问互联网。主屏幕布局和设置都保留在手机上。无需帐号，没有分析，也没有其他服务。</string>
+    <string name="title_home_screen">主屏幕</string>
+    <string name="desc_home_screen_summary">网格 %1$d × %2$d，搜索</string>
+    <string name="desc_home_screen_summary_no_search">网格 %1$d × %2$d</string>
+    <string name="title_icons">图标</string>
+    <string name="desc_icons_shape">形状：%1$s</string>
+    <string name="title_group_layout">布局</string>
+    <string name="title_group_behavior">行为</string>
+    <string name="title_labels">标签</string>
+    <string name="title_two_line_labels">双行标签</string>
+    <string name="title_search_field">搜索栏</string>
+    <string name="desc_search_field">互联网、应用和快捷方式</string>
+    <string name="title_search_engine">搜索引擎</string>
+    <string name="label_engine_browser">浏览器自带</string>
+    <string name="title_web_search_unavailable">互联网搜索 – 不可用</string>
+    <string name="desc_web_search_unavailable">默认浏览器不接受搜索。搜索栏只搜索应用和快捷方式。</string>
+    <string name="desc_web_search_no_browser">没有默认浏览器。搜索栏只搜索应用和快捷方式。</string>
+    <string name="title_new_apps">将新应用添加到主屏幕</string>
+    <string name="title_wallpaper_scroll">壁纸随页面滚动</string>
+    <string name="title_swipe_down">向下滑动</string>
+    <string name="desc_swipe_down_search">打开搜索</string>
+    <string name="title_reset_layout">重置布局</string>
+    <string name="title_reset_layout_dialog">要重置布局吗？</string>
+    <string name="desc_reset_layout">页面和程序坞将恢复为初始布局。小部件将被移除。</string>
+    <string name="button_reset">重置</string>
+    <string name="title_shape">形状</string>
+    <string name="label_shape_circle">圆形</string>
+    <string name="label_shape_pixel_circle">像素</string>
+    <string name="label_shape_square">方形</string>
+    <string name="label_shape_slanted">斜角</string>
+    <string name="menu_widgets">小部件</string>
+    <string name="title_widgets">小部件</string>
+    <string name="hint_search_widgets">搜索小部件</string>
+    <string name="desc_widget_bind_note">添加每个应用的第一个小部件时，Android 会请求权限。勾选“始终允许”后，就不会再询问。</string>
+    <plurals name="plural_widgets">
+        <item quantity="other">%d 个小部件</item>
+    </plurals>
+    <string name="label_widget_size">%1$d × %2$d</string>
+    <string name="msg_widget_not_added">未添加小部件：Android 未授予权限</string>
+    <string name="msg_widget_failed">无法显示 %1$s 的小部件。</string>
+    <string name="msg_tap_to_reload">点按即可重新加载。</string>
+    <string name="msg_widget_removed">已移除小部件：%1$s</string>
+    <string name="menu_reconfigure">重新配置</string>
+    <string name="menu_remove_widget">移除</string>
+    <string name="title_pin">要添加到主屏幕吗？</string>
+    <string name="label_pin_widget">%1$s，小部件 %2$d × %3$d</string>
+    <string name="label_pin_shortcut">%1$s，快捷方式</string>
+    <string name="button_add">添加</string>
+    <string name="menu_widgets_app">小部件</string>
+    <string name="menu_hide">隐藏</string>
+    <string name="button_hide">隐藏</string>
+    <string name="msg_hidden">已隐藏：%1$s（设置 › 隐藏的应用）</string>
+    <string name="title_hide_default">要隐藏%1$s吗？</string>
+    <string name="desc_hide_default_phone">这是默认通话应用。主屏幕和应用抽屉中将不再有用于打电话的图标。该应用会继续运行。</string>
+    <string name="desc_hide_default_sms">这是默认短信应用。主屏幕和应用抽屉中将不再有短信图标。该应用会继续运行。</string>
+    <string name="title_group_privacy">隐私</string>
+    <string name="title_hidden_apps">隐藏的应用</string>
+    <string name="desc_hidden_apps">隐藏的应用照常运行：会发送通知，也能打开链接。它们不会出现在主屏幕、应用抽屉或搜索结果中。</string>
+    <string name="button_hide_app">隐藏应用</string>
+    <string name="title_hide_app">隐藏应用</string>
+    <string name="msg_no_hidden_apps">隐藏的应用会显示在这里。</string>
+    <string name="label_system_app">系统</string>
+    <string name="hint_search_apps_to_hide">搜索应用</string>
+    <plurals name="plural_apps">
+        <item quantity="other">%d 个应用</item>
+    </plurals>
+    <string name="title_hide_duplicates">要隐藏系统应用的图标吗？</string>
+    <string name="desc_hide_duplicates">现在其他应用是默认应用（%1$s）。系统应用会继续运行，只是图标会被隐藏。</string>
+    <string name="button_not_now">以后再说</string>
+    <string name="title_show_default">要显示%1$s吗？</string>
+    <string name="desc_show_default">%1$s 又成为默认应用。它的图标目前处于隐藏状态。</string>
+    <string name="title_grid">网格和图标大小</string>
+    <string name="label_grid_medium">4 × 5（中）</string>
+    <string name="label_grid_small">5 × 6（小）</string>
+    <string name="title_themed_icons">主题图标</string>
+    <string name="desc_themed_icons">使用主题颜色</string>
+    <string name="title_themed_icons_drawer">也用于应用抽屉</string>
+    <string name="title_group_notifications">通知</string>
+    <string name="title_dots">通知圆点</string>
+    <string name="title_dots_no_access">通知使用权 – 未授予</string>
+    <string name="title_dots_access">通知使用权 – 已授予</string>
+    <string name="desc_dots_no_access">没有此权限就不会显示圆点。请在系统设置中授予。</string>
+    <string name="label_now">刚刚</string>
+    <string name="msg_sd_unavailable">装有此应用的 SD 卡不可用。</string>
+
+    <!-- Private space (stage 5, SPEC §14, LOGIKA §18) -->
+    <string name="label_private_space">私密空间</string>
+    <string name="label_private_tile">私密</string>
+    <string name="label_install">安装</string>
+    <string name="desc_private_install">在此添加的应用会重新安装，不含主个人资料中的数据。</string>
+    <string name="button_lock">锁定</string>
+    <string name="desc_private_space">私密空间是一个独立的 Android 个人资料，拥有自己的应用、数据和帐号。它受屏幕锁定或单独的锁定方式保护。</string>
+    <string name="title_private_setup">设置私密空间</string>
+    <string name="label_system_settings">系统设置</string>
+    <string name="title_private_state">状态</string>
+    <string name="label_locked">已锁定</string>
+    <string name="label_unlocked">已解锁</string>
+    <string name="label_private_not_set_up">未设置</string>
+    <string name="title_private_entry">应用抽屉中的图块</string>
+    <string name="desc_private_entry_hidden">锁定时在系统设置中隐藏。在搜索栏中输入其名称后会显示。</string>
+    <string name="desc_private_entry_shown">显示</string>
+    <string name="title_private_settings">私密空间设置</string>
+    <string name="desc_private_needs_home">需要设为默认主屏幕</string>
+    <string name="menu_install_private">安装到私密空间</string>
+    <!-- Backup and restore (stage 7a) -->
+    <string name="title_backup">备份和恢复</string>
+    <string name="desc_backup_row">布局和设置保存在一个文件中</string>
+    <string name="msg_backup_intro">备份包含设置和主屏幕布局：页面、程序坞、带名称的文件夹、小部件位置、固定的快捷方式和隐藏的应用。</string>
+    <string name="msg_backup_note">备份不包含私密空间中的任何内容。小部件会以待重新添加的占位框形式恢复，尚未安装的应用会在安装后回到原位。</string>
+    <string name="label_create_backup">创建备份</string>
+    <string name="label_last_backup">上次备份：%s</string>
+    <string name="label_no_backup">还没有备份</string>
+    <string name="label_saving_backup">正在保存…</string>
+    <string name="label_restore_backup">从备份恢复</string>
+    <string name="desc_restore_backup">替换布局和设置</string>
+    <string name="msg_backup_saved"><![CDATA[备份已保存为 <b>%s</b>]]></string>
+    <string name="error_backup_write"><![CDATA[无法写入 <b>%s</b>。]]></string>
+    <string name="error_backup_not_ours"><![CDATA[<b>%s</b> 不是此应用的备份。]]></string>
+    <string name="error_backup_newer">此备份由更新版本的应用创建。请先更新应用再恢复。</string>
+    <string name="error_backup_unreadable"><![CDATA[无法读取 <b>%s</b>。]]></string>
+    <string name="title_restore_confirm">要恢复此备份吗？</string>
+    <string name="msg_restore_from"><![CDATA[<b>%1$s</b> – 于 %2$s 由版本 %3$s 创建。]]></string>
+    <string name="msg_restore_replaces">当前的布局和设置将被替换。</string>
+    <string name="msg_restored">已恢复布局和设置</string>
+    <string name="msg_widget_waits_for_app">安装对应应用后会恢复</string>
+    <!-- First run (stage 7b) -->
+    <string name="label_step">第 %1$d 步，共 %2$d 步</string>
+    <string name="button_next">下一步</string>
+    <string name="button_start">开始</string>
+    <string name="button_skip">跳过</string>
+    <string name="button_done">完成</string>
+    <string name="desc_welcome">可放置图标、文件夹和小部件的页面，以及程序坞和应用抽屉。此应用不联网，布局和设置都保留在手机上。</string>
+    <string name="desc_set_home">否则，主屏幕按钮会打开其他应用，私密空间、应用快捷方式和从应用固定内容都无法使用。</string>
+    <string name="desc_dots">图标上的圆点表示该应用有通知。这需要通知使用权；所有信息都不会离开手机。</string>
+    <string name="button_allow">允许</string>
+    <string name="desc_wizard_backup">使用由默认应用组成的布局开始，或者恢复备份中保存的布局。</string>
+    <string name="title_start_fresh">从头开始</string>
+    <string name="desc_start_fresh">在接下来的步骤中设置外观和初始布局。</string>
+    <string name="title_restore_backup">从备份恢复</string>
+    <string name="desc_restore_backup_wizard">选择在“设置”中保存的 JSON 文件。</string>
+    <string name="title_appearance">外观</string>
+    <string name="desc_appearance">标签、主题图标和其他选项都在“设置”中。</string>
+    <string name="title_starting_layout">初始布局</string>
+    <string name="desc_starting_layout">基于默认应用：电话、短信、浏览器和相机位于程序坞中。</string>
+    <string name="title_clock_widget">时钟小部件</string>
+    <string name="desc_clock_widget_bind">Android 会请求权限。勾选“始终允许”后，就不会再询问。</string>
+    <string name="button_use_layout">使用此布局</string>
+    <string name="button_empty_home">空白主屏幕</string>
+    <string name="button_hide_selected">隐藏所选应用</string>
+    <string name="title_hiding_private">隐藏和私密空间</string>
+    <string name="desc_hiding_private">两种让应用不显眼的方式。</string>
+    <string name="desc_hidden_info">长按图标并选择“隐藏”。应用会继续运行；列表在“设置”中。</string>
+    <string name="desc_private_info">一个拥有自己应用的独立个人资料，由系统锁定。可在“设置”中进行设置。</string>
+    <string name="error_restore">无法恢复备份。</string>
+</resources>
