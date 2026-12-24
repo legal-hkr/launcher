@@ -784,7 +784,8 @@ fun Dock(
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            // The pages' own: as many icons as the grid has columns stand right under its columns
+            .padding(horizontal = PAGE_PADDING)
             .height(iconSize)
             .onGloballyPositioned { geometry.dock = it.boundsInWindow() },
     ) {

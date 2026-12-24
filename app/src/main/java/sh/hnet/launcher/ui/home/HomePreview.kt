@@ -127,7 +127,7 @@ fun HomePreview(layout: Layout?, modifier: Modifier = Modifier, height: Dp = PRE
                     }
                 }
                 Spacer(Modifier.height(16.dp + 6.dp + 24.dp))
-                Box(Modifier.height(sizing.bottomRow).fillMaxWidth().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.height(sizing.bottomRow).fillMaxWidth().padding(horizontal = PAGE_PADDING), contentAlignment = Alignment.Center) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         layout?.dock.orEmpty().forEach { item ->
                             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {

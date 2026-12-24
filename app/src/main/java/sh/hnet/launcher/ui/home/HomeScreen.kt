@@ -201,7 +201,7 @@ internal fun homeSizing(width: Dp, height: Dp, insets: Dp, labelHeight: Dp, colu
     val fixed = insets + 8.dp + 16.dp + 6.dp + 24.dp + (if (searchField) 24.dp + 56.dp else 0.dp) + 12.dp
     // As wide as a cell less 12 dp, and as a dock slot less 8 dp (SPEC §5.3): a full dock of 6 on a narrow phone
     // makes all icons a little smaller rather than touching (the same size everywhere, SPEC §5.1)
-    val byWidth = minOf((width - PAGE_PADDING * 2) / columns - 12.dp, if (dockCount > 0) (width - 24.dp) / dockCount - 8.dp else width)
+    val byWidth = minOf((width - PAGE_PADDING * 2) / columns - 12.dp, if (dockCount > 0) (width - PAGE_PADDING * 2) / dockCount - 8.dp else width)
     fun sizeFor(lines: Int): Dp {
         val labels = ((if (lines > 0) LABEL_GAP else 0.dp) + labelHeight * lines) * rows
         // The dock's row is one more icon high; without the field it is at least edit mode's 56 dp buttons, so
