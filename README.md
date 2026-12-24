@@ -2,7 +2,7 @@
 
 A private home screen for Android: pages of apps, folders and widgets, an app drawer with search, work profile and private space support, hidden apps and backups, with no Internet access.
 
-**Current version**: v0.3.0
+**Current version**: v0.3.1
 
 Source code and releases: [git.hnet.sh/hkr/launcher](https://git.hnet.sh/hkr/launcher)
 

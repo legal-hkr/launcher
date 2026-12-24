@@ -1,0 +1,9 @@
+v0.3.1
+
+Zmiany:
+- Przy przesunięciu w górę pole wyszukiwania zostaje na miejscu, dopóki nie dosunie się do niego szuflada aplikacji, a potem przesuwa się razem z nią
+- Zaktualizowane biblioteki
+
+Poprawki:
+- Ikony w doku są wyrównane do kolumn siatki, gdy jest ich tyle samo co kolumn
+- Po zamknięciu szuflady gestem „Wstecz” pole wyszukiwania wraca dokładnie na swoje miejsce

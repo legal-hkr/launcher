@@ -1,0 +1,9 @@
+v0.3.1
+
+Changes:
+- When you swipe up, the search field waits for the app drawer to reach it, then both rise together
+- Updated libraries
+
+Fixes:
+- The dock’s icons stand in line with the grid’s columns when there are as many of them
+- The search field returns exactly to its place after the drawer is closed with the Back gesture
