@@ -43,6 +43,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -141,7 +142,6 @@ import androidx.compose.material3.ripple
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import sh.hnet.launcher.ui.components.folderSlot
@@ -384,7 +384,8 @@ fun HomeScreen(
         // Over the sheet the bars follow the theme; over the wallpaper, its hint for dark text (SPEC §4.4)
         snapshotFlow { if (drawer.progress > 0.5f) !dark else darkTextNow }.distinctUntilChanged().collect(onSheetOver)
     }
-    // After a committed Back the sheet leaves as the gesture left it (lower, smaller); the gesture's offset resets once it is closed
+    // After a committed Back the sheet leaves from where the gesture left it (lower, smaller), growing back on the way so
+    // that the search field lands in its place; the gesture's offset resets once it is closed
     LaunchedEffect(Unit) {
         // Not while an app dragged from the sheet is still held: its cell (a search result too) must stay
         snapshotFlow { drawer.isOpen || drag.drag?.let { it.source == DragSource.DRAWER || it.inSheet } == true }.collect { open ->
@@ -1309,6 +1310,9 @@ fun HomeScreen(
         geometry.gapPx = with(density) { labelGap.toPx() }
         geometry.linePx = with(density) { labelHeight.toPx() }
         drawer.travelPx = travelPx
+        // Where the sheet is below its open place, and its size. Predictive Back: down by a tenth and to 95 % with the gesture
+        val sheetShift = { (1f - drawer.progress) * travelPx + backProgress * drawer.progress * 0.1f * travelPx }
+        val sheetScale = { 1f - 0.05f * backProgress * drawer.progress }
 
         // The home screen: blurs, shrinks and fades as the drawer opens (only fades without blur)
         Box(
@@ -1416,12 +1420,14 @@ fun HomeScreen(
                         }
                         if (searchFieldOn) {
                             Spacer(Modifier.height(24.dp))
+                            // Turned off in Settings: nothing for the sheet's field to rise from
+                            DisposableEffect(Unit) { onDispose { risingField.from = Float.NaN } }
                             SearchField(
                                 onClick = { drawer.openSearch() },
                                 modifier = Modifier
                                     .padding(horizontal = 16.dp)
                                     // Where the sheet's field starts its rise: this field's place with the sheet closed;
-                                    // as the sheet opens this one is gone – the sheet's field is it, on its way up
+                                    // as the sheet opens this one is gone – the sheet's field is it, waiting here, then on its way up
                                     .onGloballyPositioned { if (drawer.progress == 0f) risingField.from = it.boundsInWindow().top }
                                     .graphicsLayer { alpha = if (drawer.progress > 0f && risingField.ready) 0f else 1f },
                             )
@@ -1453,9 +1459,8 @@ fun HomeScreen(
                     .padding(top = top)
                     .fillMaxSize()
                     .graphicsLayer {
-                        // Predictive Back: down by a tenth and to 95 % with the gesture
-                        translationY = (1f - drawer.progress) * travelPx + backProgress * 0.1f * travelPx
-                        val scale = 1f - 0.05f * backProgress
+                        translationY = sheetShift()
+                        val scale = sheetScale()
                         scaleX = scale
                         scaleY = scale
                         transformOrigin = TransformOrigin(0.5f, 0f)
@@ -1493,11 +1498,11 @@ fun HomeScreen(
                         drawerFolders = layout?.drawerFolders.orEmpty(),
                         onOpenFolder = { folder, bounds, profile -> openFolderAt(folder, bounds, docked = false, drawerProfile = profile) },
                         iconSize = iconSize,
-                        // The field rises from the home screen's field as the sheet opens, and goes back down into it
-                        fieldShift = {
-                            val shift = risingField.shift(topPx, travelPx)
-                            shift * (1f - drawer.progress)
-                        },
+                        // The field waits in the home screen's field's place until the sheet has come up to it, then rises
+                        // with the sheet; closing, the sheet leaves it there (the owner, 24 Dec 2026)
+                        fieldShift = { risingField.shift(topPx + sheetShift(), sheetScale()) },
+                        fieldCovered = { risingField.covered(topPx, travelPx, drawer.progress) },
+                        fieldRise = { risingField.rise(topPx, travelPx, drawer.progress) },
                         onFieldPlaced = { risingField.inField = it },
                         privateSpace = privateSpace?.let { space ->
                             val dots = LocalNotificationDots.current
@@ -1806,30 +1811,6 @@ private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
 
 /** A bounds in the window as the system takes it; none for an empty one (Enter in search has no icon to grow from). */
 private fun Rect.toWindowRect(): android.graphics.Rect? = if (isEmpty) null else roundToIntRect().toAndroidRect()
-
-/**
- * The search field's rise (SPEC §6.1): the home screen's field where it is with the sheet closed ([from], in the
- * window), and the sheet's field's place in the sheet ([sheet], [inField]); the offset that puts the sheet's field on
- * the home screen's one with the sheet closed, shrinking to nothing as it opens.
- */
-class RisingField {
-    // State: a new opening's places redraw what depends on them (no frame with the field nowhere)
-    var from by mutableFloatStateOf(Float.NaN)
-    var sheet by mutableStateOf<LayoutCoordinates?>(null)
-    var inField by mutableStateOf<LayoutCoordinates?>(null)
-
-    /** Whether the sheet's field stands where it can take the home screen's field's place now. */
-    val ready: Boolean get() = !from.isNaN() && sheet?.isAttached == true && inField?.isAttached == true
-
-    fun shift(top: Float, travel: Float): Float {
-        val sheetNow = sheet?.takeIf { it.isAttached } ?: return 0f
-        val fieldNow = inField?.takeIf { it.isAttached } ?: return 0f
-        if (from.isNaN()) return 0f
-        val inSheet = sheetNow.localPositionOf(fieldNow, Offset.Zero).y
-        // Closed, the sheet stands a travel below its place: the field would be there
-        return from - (top + inSheet) - travel
-    }
-}
 
 /** The system's Settings: not offered for installing in the private space (Launcher3's `skip_private_profile_shortcut_packages`). */
 private const val SETTINGS_PACKAGE = "com.android.settings"

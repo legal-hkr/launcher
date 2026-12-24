@@ -193,8 +193,13 @@ fun AppDrawer(
     privateInList: Boolean = true,
     /** The unlocked private space's apps, found by search under the personal ones (LOGIKA §18.5, [D5]); empty while locked. */
     privateApps: List<AppEntry> = emptyList(),
-    /** How far the field stands off its place now (it rises from the home screen's field), and where its place is. */
+    /**
+     * How far the field stands off its place now (it waits in the home screen's field's place for the sheet), how far the
+     * sheet has come up under it and how far they have gone up together (0 to 1 each), and where its place is.
+     */
     fieldShift: () -> Float = { 0f },
+    fieldCovered: () -> Float = { 1f },
+    fieldRise: () -> Float = { 1f },
     onFieldPlaced: (LayoutCoordinates) -> Unit = {},
 ) {
     val locale = LocalConfiguration.current.locales[0]
@@ -378,11 +383,13 @@ fun AppDrawer(
                     hint = stringResource(if (mode == SheetMode.SEARCH) R.string.hint_search else R.string.hint_search_apps),
                     onSearch = enter,
                     risingHint = stringResource(R.string.hint_search),
-                    rise = { drawer.progress },
+                    covered = fieldCovered,
+                    rise = fieldRise,
                     modifier = Modifier
                         .padding(horizontal = FIELD_MARGIN)
-                        // Its place in the sheet (before its own shift), then the shift: it rises with the sheet from the
-                        // home screen's field and becomes this one (SPEC §6.1, the owner, 9 Dec 2026)
+                        // Its place in the sheet (before its own shift), then the shift: it is the home screen's field until
+                        // the sheet has come up to it, then rises with the sheet and becomes this one (SPEC §6.1, the
+                        // owner, 9 and 24 Dec 2026)
                         .onGloballyPositioned(onFieldPlaced)
                         .graphicsLayer { translationY = fieldShift() }
                         .focusRequester(focus),
@@ -505,10 +512,13 @@ internal fun SearchField(
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
     /**
-     * Rising from the home screen's field ([rise] 0 there, 1 in the sheet): it starts as that field – its color and
-     * [risingHint] – and becomes this one on the way (the owner, 9 Dec 2026: one field, its text changing).
+     * Rising from the home screen's field: it starts as that field – its color and [risingHint] – and becomes this one on
+     * the way (the owner, 9 Dec 2026: one field, its text changing). The color changes while the sheet comes up under it
+     * ([covered] 0 to 1; the home screen's field has the sheet's own color and would melt into it), the text while both
+     * rise ([rise] 0 to 1).
      */
     risingHint: String? = null,
+    covered: () -> Float = { 1f },
     rise: () -> Float = { 1f },
     /** Another color than the sheet's field (the home screen's field, which is this one drawn there). */
     color: Color? = null,
@@ -523,7 +533,7 @@ internal fun SearchField(
         modifier = modifier
             .fillMaxWidth()
             .clip(SearchBarDefaults.inputFieldShape)
-            .drawBehind { drawRect(color ?: if (risingHint == null) to else lerp(from, to, rise().coerceIn(0f, 1f))) },
+            .drawBehind { drawRect(color ?: if (risingHint == null) to else lerp(from, to, covered())) },
     ) {
         SearchBarDefaults.InputField(
             textFieldState = query,
@@ -532,9 +542,9 @@ internal fun SearchField(
             placeholder = {
                 Box {
                     if (risingHint != null) {
-                        Text(risingHint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = 1f - rise().coerceIn(0f, 1f) })
+                        Text(risingHint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = 1f - rise() })
                     }
-                    Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = if (risingHint == null) 1f else rise().coerceIn(0f, 1f) })
+                    Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = if (risingHint == null) 1f else rise() })
                 }
             },
             leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
